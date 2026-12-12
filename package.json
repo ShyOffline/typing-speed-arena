@@ -1,0 +1,16 @@
+{
+  "name": "typing-speed-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline-first typing speed trainer with timed, word-count, code snippet, quote, custom text, and weak-key drill modes, live analytics, and an interactive per-key heatmap.",
+  "scripts": {
+    "build": "node scripts/build-standalone.mjs",
+    "check": "node scripts/build-standalone.mjs --check && node --check src/content/words.js src/content/snippets.js src/content/quotes.js src/engine/metrics.js src/engine/heatmap.js src/engine/storage.js src/engine/typing-engine.js src/audio/sound.js src/ui/chart.js src/ui/keyboard.js src/main.js assets/standalone.js scripts/build-standalone.mjs scripts/package.mjs",
+    "test": "node --test tests/*.test.js",
+    "package": "node scripts/package.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

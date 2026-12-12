@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Typing Speed Arena — Offline Typing Trainer &amp; Key Heatmap</title>
+  <meta
+    name="description"
+    content="Offline-first typing speed trainer with timed, word count, code snippet, quote, custom text, and weak-key drill modes, live WPM analytics, and an interactive per-key heatmap."
+  />
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('typing-speed-arena:v1');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.settings && (parsed.settings.theme === 'light' || parsed.settings.theme === 'dark')) {
+            document.documentElement.setAttribute('data-theme', parsed.settings.theme);
+          }
+        }
+      } catch (e) {
+        // Fallback to dark theme
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header" id="site-header">
+      <div class="header-left">
+        <a href="#arena" class="brand" id="brand-link" aria-label="Typing Speed Arena Home">
+          <svg class="brand-icon" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+            <rect x="2" y="3" width="28" height="26" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.5" />
+            <rect x="9.5" y="9" width="2.4" height="14" rx="1.2" fill="var(--accent)" />
+            <path d="M15.5 12h6.5M15.5 16h4.5M15.5 20h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span class="brand-text">
+            <h1>Typing Speed Arena</h1>
+          </span>
+        </a>
+      </div>
+
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <button type="button" class="nav-tab is-active" id="nav-arena" data-view="arena">Arena</button>
+        <button type="button" class="nav-tab" id="nav-heatmap" data-view="heatmap">Heatmap</button>
+        <button type="button" class="nav-tab" id="nav-history" data-view="history">History</button>
+      </nav>
+
+      <div class="header-controls">
+        <div class="streak-pill" id="header-streak" title="Daily practice streak">
+          <span class="streak-dot" aria-hidden="true"></span>
+          <span id="header-streak-text">0d streak</span>
+        </div>
+        <button type="button" class="icon-btn" id="btn-sound" title="Cycle keystroke sound profile" aria-label="Toggle keystroke sound">
+          <span id="btn-sound-label">Sound: Off</span>
+        </button>
+        <button type="button" class="icon-btn" id="btn-theme" title="Switch dark or light theme" aria-label="Switch theme">
+          <span id="btn-theme-label">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ARENA VIEW -->
+      <section id="view-arena" class="view-section" aria-label="Typing Arena">
+        <div class="mode-toolbar" id="mode-toolbar">
+          <div class="segmented-group" role="tablist" aria-label="Practice modes" id="mode-bar">
+            <button type="button" class="seg-btn is-active" id="mode-timed" data-mode="timed" role="tab" aria-selected="true">Timed</button>
+            <button type="button" class="seg-btn" id="mode-words" data-mode="words" role="tab" aria-selected="false">Words</button>
+            <button type="button" class="seg-btn" id="mode-code" data-mode="code" role="tab" aria-selected="false">Code</button>
+            <button type="button" class="seg-btn" id="mode-quotes" data-mode="quotes" role="tab" aria-selected="false">Quotes</button>
+            <button type="button" class="seg-btn" id="mode-weak-keys" data-mode="weak-keys" role="tab" aria-selected="false">Weak Keys</button>
+          </div>
+
+          <div class="toolbar-divider" aria-hidden="true"></div>
+
+          <div class="segmented-group sub-group" id="sub-bar" aria-label="Mode options"></div>
+
+          <button type="button" class="toggle-chip hidden" id="btn-auto-indent" aria-pressed="true" title="Automatically indent new lines in code mode">
+            Auto-indent: On
+          </button>
+        </div>
+
+        <div class="context-strip hidden" id="context-strip">
+          <div class="context-info" id="context-info"></div>
+          <div class="context-actions" id="context-actions"></div>
+        </div>
+
+        <div class="custom-panel hidden" id="custom-panel">
+          <div class="custom-panel-head">
+            <label for="custom-textarea" class="custom-label">Custom Practice Text</label>
+            <span class="custom-word-count" id="custom-word-count">0 words</span>
+          </div>
+          <textarea
+            id="custom-textarea"
+            class="custom-textarea"
+            rows="4"
+            placeholder="Paste any paragraph, article excerpt, technical notes, or drill text here..."
+          ></textarea>
+          <div class="custom-panel-actions">
+            <button type="button" class="btn-primary" id="btn-custom-start">Start Practice</button>
+            <button type="button" class="btn-ghost" id="btn-custom-cancel">Cancel</button>
+          </div>
+        </div>
+
+        <!-- LIVE TYPING STAGE -->
+        <div id="arena-stage" class="arena-stage">
+          <div class="live-hud" id="live-hud">
+            <div class="hud-primary" id="hud-primary">30</div>
+            <div class="hud-metrics">
+              <div class="hud-stat">
+                <span class="hud-val" id="hud-wpm">0</span>
+                <span class="hud-key">WPM</span>
+              </div>
+              <div class="hud-stat">
+                <span class="hud-val" id="hud-raw">0</span>
+                <span class="hud-key">RAW</span>
+              </div>
+              <div class="hud-stat">
+                <span class="hud-val" id="hud-acc">100%</span>
+                <span class="hud-key">ACC</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+
+          <div class="typing-stage" id="typing-stage" tabindex="0" role="application" aria-label="Typing test input area">
+            <textarea
+              id="typing-input"
+              class="typing-hidden-input"
+              aria-label="Type the displayed text"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              rows="1"
+            ></textarea>
+
+            <div class="typing-surface" id="typing-surface">
+              <div class="typing-caret is-idle" id="typing-caret" aria-hidden="true"></div>
+              <div class="typing-words" id="typing-words"></div>
+            </div>
+
+            <div class="focus-overlay hidden" id="focus-overlay">
+              <span class="focus-badge">Click or press any key to focus</span>
+            </div>
+          </div>
+
+          <div class="arena-actions" id="arena-actions">
+            <button type="button" class="btn-ghost" id="btn-restart" title="Restart test (Tab + Enter or Esc)">
+              Restart
+            </button>
+            <span class="tab-armed-pill hidden" id="tab-armed-pill">Press Enter to restart</span>
+            <span class="shortcut-hint">
+              <kbd>Tab</kbd> + <kbd>Enter</kbd> or <kbd>Esc</kbd> to restart &middot; <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> delete word
+            </span>
+          </div>
+        </div>
+
+        <!-- RESULTS PANEL -->
+        <div id="results-panel" class="results-panel hidden" aria-label="Run results">
+          <div class="results-top">
+            <div class="results-hero">
+              <div class="hero-metric">
+                <span class="hero-label">WPM</span>
+                <span class="hero-value accent" id="res-wpm">0</span>
+              </div>
+              <div class="hero-metric">
+                <span class="hero-label">Accuracy</span>
+                <span class="hero-value" id="res-acc">100%</span>
+              </div>
+              <span class="pb-badge hidden" id="res-pb-badge">New Personal Best</span>
+            </div>
+
+            <div class="results-subgrid">
+              <div class="sub-stat">
+                <span class="sub-label">Raw WPM</span>
+                <span class="sub-val" id="res-raw">0</span>
+              </div>
+              <div class="sub-stat">
+                <span class="sub-label">Consistency</span>
+                <span class="sub-val" id="res-consistency">0%</span>
+              </div>
+              <div class="sub-stat">
+                <span class="sub-label">Characters</span>
+                <span class="sub-val" id="res-chars" title="Correct / Incorrect / Extra / Missed">0 / 0 / 0 / 0</span>
+              </div>
+              <div class="sub-stat">
+                <span class="sub-label">Mode</span>
+                <span class="sub-val" id="res-mode">Timed 30s</span>
+              </div>
+              <div class="sub-stat">
+                <span class="sub-label">Streak</span>
+                <span class="sub-val" id="res-streak">1 day</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-card">
+            <div class="chart-head">
+              <span class="chart-title">Speed &amp; Rhythm Over Time</span>
+              <div class="chart-legend">
+                <span class="legend-item"><i class="swatch swatch-wpm"></i>WPM</span>
+                <span class="legend-item"><i class="swatch swatch-raw"></i>Raw WPM</span>
+                <span class="legend-item"><i class="swatch swatch-err"></i>Errors</span>
+              </div>
+            </div>
+            <div class="chart-wrap" id="results-chart"></div>
+          </div>
+
+          <div class="results-footer">
+            <div class="res-weak-wrap">
+              <span class="res-weak-label">Top Focus Keys</span>
+              <div class="res-weak-keys" id="res-weak-keys"></div>
+            </div>
+            <div class="res-action-buttons">
+              <button type="button" class="btn-primary" id="btn-next-test">Next Test</button>
+              <button type="button" class="btn-ghost" id="btn-repeat-test">Repeat Same</button>
+              <button type="button" class="btn-ghost" id="btn-drill-weak">Drill Weak Keys</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HEATMAP VIEW -->
+      <section id="view-heatmap" class="view-section hidden" aria-label="Per-Key Heatmap Analytics">
+        <div class="section-header">
+          <div>
+            <h2>Per-Key Performance Heatmap</h2>
+            <p class="section-subtitle">Tracks accuracy, speed latency, and common mis-presses across all local sessions.</p>
+          </div>
+          <div class="heatmap-header-actions">
+            <div class="segmented-group" id="heatmap-metric-bar" role="group" aria-label="Heatmap metric">
+              <button type="button" class="seg-btn is-active" id="hm-metric-weakness" data-metric="weakness">Combined</button>
+              <button type="button" class="seg-btn" id="hm-metric-error" data-metric="error">Error Rate</button>
+              <button type="button" class="seg-btn" id="hm-metric-latency" data-metric="latency">Latency</button>
+            </div>
+            <button type="button" class="btn-primary" id="btn-heatmap-drill">Practice Weak Keys</button>
+          </div>
+        </div>
+
+        <div class="summary-strip" id="heatmap-summary-strip">
+          <div class="summary-item">
+            <span class="summary-label">Keys Tracked</span>
+            <span class="summary-val" id="hm-summary-keys">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">All-Time Accuracy</span>
+            <span class="summary-val" id="hm-summary-acc">100%</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Median Key Latency</span>
+            <span class="summary-val" id="hm-summary-latency">180 ms</span>
+          </div>
+          <div class="summary-item heatmap-scale-wrap">
+            <span class="summary-label">Scale</span>
+            <div class="heat-legend">
+              <span>Strong</span>
+              <span class="heat-dot heat-1"></span>
+              <span class="heat-dot heat-2"></span>
+              <span class="heat-dot heat-3"></span>
+              <span class="heat-dot heat-4"></span>
+              <span>Weak</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="keyboard-panel">
+          <div class="keyboard-scroll" id="keyboard-heatmap"></div>
+        </div>
+
+        <div class="heatmap-bottom-grid">
+          <div class="inspector-panel" id="key-inspector">
+            <h3>Key Inspector</h3>
+            <div id="key-inspector-body" class="inspector-body">
+              <p class="empty-note">Click or focus any key on the keyboard above to inspect its accuracy, latency, and substitutions.</p>
+            </div>
+          </div>
+
+          <div class="weak-rank-panel">
+            <h3>Weakest Keys</h3>
+            <div id="weak-keys-list" class="weak-keys-list">
+              <p class="empty-note">Complete a typing test to identify your weakest keys.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HISTORY VIEW -->
+      <section id="view-history" class="view-section hidden" aria-label="History and Data Management">
+        <div class="section-header">
+          <div>
+            <h2>Progress, Streaks &amp; Backup</h2>
+            <p class="section-subtitle">Stored locally in your browser. Export JSON anytime to back up or transfer devices.</p>
+          </div>
+          <div class="backup-actions">
+            <select id="import-mode-select" class="select-compact" aria-label="JSON import merge strategy">
+              <option value="merge">Import: Merge</option>
+              <option value="replace">Import: Replace</option>
+            </select>
+            <button type="button" class="btn-ghost" id="btn-export-json">Export JSON</button>
+            <button type="button" class="btn-primary" id="btn-import-json">Import JSON</button>
+            <input type="file" id="import-file-input" class="hidden" accept=".json,application/json" />
+          </div>
+        </div>
+
+        <div class="streak-banner">
+          <div class="streak-metrics">
+            <div class="summary-item">
+              <span class="summary-label">Current Streak</span>
+              <span class="summary-val accent" id="hist-streak-current">0 days</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Longest Streak</span>
+              <span class="summary-val" id="hist-streak-longest">0 days</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Completed Runs</span>
+              <span class="summary-val" id="hist-total-runs">0</span>
+            </div>
+          </div>
+          <div class="activity-strip">
+            <span class="summary-label">Last 14 Days</span>
+            <div class="activity-dots" id="hist-activity-dots"></div>
+          </div>
+        </div>
+
+        <div class="pb-section">
+          <h3>Personal Bests</h3>
+          <div class="pb-grid" id="pb-grid"></div>
+        </div>
+
+        <div class="history-table-section">
+          <div class="history-table-head">
+            <h3>Recent Sessions</h3>
+            <div class="segmented-group" id="history-filters" role="group" aria-label="Filter run history">
+              <button type="button" class="seg-btn is-active" data-filter="all">All</button>
+              <button type="button" class="seg-btn" data-filter="timed">Timed</button>
+              <button type="button" class="seg-btn" data-filter="words">Words</button>
+              <button type="button" class="seg-btn" data-filter="code">Code</button>
+              <button type="button" class="seg-btn" data-filter="quotes">Quotes</button>
+              <button type="button" class="seg-btn" data-filter="weak-keys">Weak Keys</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th>WPM</th>
+                  <th>Raw</th>
+                  <th>Accuracy</th>
+                  <th>Consistency</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="danger-zone">
+          <span class="danger-label">Local Storage Maintenance</span>
+          <div class="danger-buttons">
+            <button type="button" class="btn-ghost btn-danger" id="btn-reset-heatmap">Reset Heatmap</button>
+            <button type="button" class="btn-ghost btn-danger" id="btn-reset-all">Clear All Data</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer" id="site-footer">
+      <span>100% Offline &amp; Local &middot; Zero Telemetry</span>
+      <span>Shortcuts: <kbd>Tab</kbd>+<kbd>Enter</kbd> / <kbd>Esc</kbd> restart &middot; <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> delete word</span>
+    </footer>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var s = document.createElement('script');
+      if (window.location.protocol === 'file:') {
+        s.src = './assets/standalone.js';
+      } else {
+        s.type = 'module';
+        s.src = './src/main.js';
+      }
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+name: Release Typing Speed Arena
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify code, run tests, and package ZIP
+        run: |
+          npm run check
+          npm test
+          npm run package
+
+      - name: Publish GitHub Release with ZIP asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v${VERSION}"
+          fi
+          ZIP_PATH="dist/typing-speed-arena-v${VERSION}.zip"
+          cat <<EOF > /tmp/release-notes.md
+          ## Features
+
+          - **5 Practice Modes** — Timed (\`15s\`–\`120s\`), Word Count (\`25\`–\`100\`), Real Code Snippets (\`JavaScript\`, \`Python\`, \`TypeScript\`, \`Rust\`, \`Bash\` with toggleable auto-indent), Curated Quotes + Custom Text, and targeted **Weak Keys** drills
+          - **Zero-Lag Typing Engine** — Character-by-character live highlighting, smooth GPU-composited caret, instant \`Tab + Enter\` / \`Esc\` restart, and toggleable Web Audio API keystroke sounds
+          - **Post-Run Analytics & Interactive Heatmap** — WPM, Raw WPM, Accuracy, Consistency, character breakdown, interactive WPM-over-time SVG graph, and a full ANSI keyboard heatmap tracking error rates, latency, and substitutions
+          - **100% Offline & Local Persistence** — Personal bests, run history, daily streaks, and theme saved in \`localStorage\` with JSON export/import backup
+
+          ## Quick Start (Zero Build, 100% Offline)
+
+          1. Download **\`typing-speed-arena-v${VERSION}.zip\`** from **Assets** below.
+          2. Unzip the archive into any folder.
+          3. Open \`index.html\` directly in your browser (or serve the folder statically with \`npx serve .\` or \`python3 -m http.server\`).
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" --clobber
+          else
+            gh release create "$TAG" "$ZIP_PATH" \
+              --target "${GITHUB_SHA}" \
+              --latest \
+              --title "Typing Speed Arena v${VERSION}" \
+              --notes-file /tmp/release-notes.md
+          fi
