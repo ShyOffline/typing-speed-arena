@@ -441,3 +441,125 @@ export function getNextSnippet(language = 'javascript', excludeId = null, random
     : pool;
   return filtered[Math.floor(randomFn() * filtered.length)];
 }
+
+const KEYWORDS_BY_LANG = {
+  javascript: new Set([
+    'export', 'import', 'from', 'function', 'const', 'let', 'var', 'return',
+    'async', 'await', 'if', 'else', 'for', 'while', 'try', 'catch', 'throw',
+    'new', 'typeof', 'undefined', 'null', 'true', 'false', 'class',
+  ]),
+  typescript: new Set([
+    'export', 'import', 'from', 'function', 'const', 'let', 'var', 'return',
+    'async', 'await', 'if', 'else', 'for', 'while', 'try', 'catch', 'throw',
+    'new', 'type', 'interface', 'class', 'private', 'readonly', 'switch',
+    'case', 'default', 'as', 'satisfies', 'never', 'unknown', 'keyof', 'extends',
+    'true', 'false', 'null', 'undefined', 'of',
+  ]),
+  python: new Set([
+    'def', 'return', 'if', 'else', 'elif', 'for', 'in', 'while', 'try',
+    'except', 'finally', 'raise', 'yield', 'import', 'from', 'as', 'class',
+    'with', 'lambda', 'not', 'and', 'or', 'True', 'False', 'None',
+  ]),
+  rust: new Set([
+    'pub', 'fn', 'let', 'mut', 'if', 'else', 'for', 'in', 'while', 'return',
+    'use', 'struct', 'enum', 'impl', 'match', 'as', 'where', 'true', 'false',
+    'None', 'Some', 'Ok', 'Err',
+  ]),
+  bash: new Set([
+    'set', 'for', 'in', 'do', 'done', 'if', 'then', 'else', 'fi', 'while',
+    'read', 'exit', 'echo', 'cd', 'grep', 'sort', 'uniq', 'head', 'cat',
+    'mkdir', 'zip', 'curl', 'sleep', 'git', 'sha256sum', 'date',
+  ]),
+};
+
+const BUILTIN_TYPES = new Set([
+  'Map', 'Set', 'Promise', 'Error', 'Array', 'Object', 'AbortSignal',
+  'Result', 'Option', 'Vec', 'String', 'HashMap', 'ParseIntError',
+  'u16', 'u32', 'usize', 'f64', 'str', 'bool', 'list', 'dict', 'tuple',
+  'int', 'float', 'object', 'string', 'number', 'boolean', 'void', 'any',
+]);
+
+export function tokenizeCode(code, language = 'javascript') {
+  const src = String(code || '');
+  const tokens = new Array(src.length).fill('plain');
+  const keywords = KEYWORDS_BY_LANG[language] || KEYWORDS_BY_LANG.javascript;
+  const hashComments = language === 'python' || language === 'bash';
+  const slashComments = language === 'javascript' || language === 'typescript' || language === 'rust';
+
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+
+    // Comments
+    if ((hashComments && ch === '#') || (slashComments && ch === '/' && src[i + 1] === '/')) {
+      while (i < src.length && src[i] !== '\n') {
+        tokens[i] = 'comment';
+        i += 1;
+      }
+      continue;
+    }
+
+    // String literals
+    const isRustChar = language === 'rust' && ch === '\'' && !(
+      (i + 2 < src.length && src[i + 2] === '\'') ||
+      (i + 3 < src.length && src[i + 1] === '\\' && src[i + 3] === '\'')
+    );
+    if ((ch === '"' || ch === '\'' || ch === '`') && !isRustChar) {
+      const quote = ch;
+      tokens[i] = 'string';
+      i += 1;
+      while (i < src.length && src[i] !== '\n') {
+        tokens[i] = 'string';
+        if (src[i] === '\\' && i + 1 < src.length && src[i + 1] !== '\n') {
+          i += 1;
+          tokens[i] = 'string';
+          i += 1;
+          continue;
+        }
+        if (src[i] === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    // Numbers at word boundary
+    const prevIsIdent = i > 0 && /[A-Za-z0-9_$]/.test(src[i - 1]);
+    if (!prevIsIdent && /[0-9]/.test(ch)) {
+      const match = /^[0-9]+(?:\.[0-9]+)?/.exec(src.slice(i));
+      if (match) {
+        for (let k = 0; k < match[0].length; k++) {
+          tokens[i + k] = 'number';
+        }
+        i += match[0].length;
+        continue;
+      }
+    }
+
+    // Identifiers -> keyword or type
+    if (/[A-Za-z_$]/.test(ch)) {
+      const match = /^[A-Za-z0-9_$]+/.exec(src.slice(i));
+      if (match) {
+        const word = match[0];
+        let tok = 'plain';
+        if (keywords.has(word)) {
+          tok = 'keyword';
+        } else if (BUILTIN_TYPES.has(word) || /^[A-Z][a-z][A-Za-z0-9]*$/.test(word)) {
+          tok = 'type';
+        }
+        for (let k = 0; k < word.length; k++) {
+          tokens[i + k] = tok;
+        }
+        i += word.length;
+        continue;
+      }
+    }
+
+    i += 1;
+  }
+
+  return tokens;
+}
+

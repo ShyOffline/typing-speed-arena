@@ -1,4 +1,4 @@
-export const SOUND_PROFILES = ['off', 'subtle', 'tactile'];
+export const SOUND_PROFILES = ['off', 'subtle', 'tactile', 'typewriter'];
 
 export function createSoundEngine(initialProfile = 'off') {
   let profile = SOUND_PROFILES.includes(initialProfile) ? initialProfile : 'off';
@@ -70,6 +70,59 @@ export function createSoundEngine(initialProfile = 'off') {
         return;
       }
 
+      if (profile === 'typewriter') {
+        // Crisp striker snap
+        const snapSrc = audio.createBufferSource();
+        snapSrc.buffer = noiseBuffer;
+        const snapFilter = audio.createBiquadFilter();
+        snapFilter.type = 'highpass';
+        snapFilter.frequency.value = isCorrect ? (isSpace ? 1350 : 2800 * (1 + jitter)) : 650;
+
+        const snapGain = audio.createGain();
+        snapGain.gain.setValueAtTime(0.0001, now);
+        snapGain.gain.linearRampToValueAtTime(isCorrect ? 0.085 : 0.07, now + 0.0012);
+        snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+
+        snapSrc.connect(snapFilter);
+        snapFilter.connect(snapGain);
+        snapGain.connect(audio.destination);
+        snapSrc.start(now);
+        snapSrc.stop(now + 0.028);
+
+        // Mechanical carriage bar body
+        const strikeOsc = audio.createOscillator();
+        const strikeGain = audio.createGain();
+        strikeOsc.type = 'sine';
+        const strikeFreq = isSpace ? 115 : isCorrect ? 235 * (1 + jitter) : 95;
+        strikeOsc.frequency.setValueAtTime(strikeFreq, now);
+        strikeOsc.frequency.exponentialRampToValueAtTime(52, now + 0.028);
+
+        strikeGain.gain.setValueAtTime(0.0001, now);
+        strikeGain.gain.linearRampToValueAtTime(0.075, now + 0.002);
+        strikeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+        strikeOsc.connect(strikeGain);
+        strikeGain.connect(audio.destination);
+        strikeOsc.start(now);
+        strikeOsc.stop(now + 0.035);
+
+        // Carriage return bell ping on Enter
+        if (isEnter && isCorrect) {
+          const bellOsc = audio.createOscillator();
+          const bellGain = audio.createGain();
+          bellOsc.type = 'sine';
+          bellOsc.frequency.setValueAtTime(1760, now);
+          bellGain.gain.setValueAtTime(0.0001, now);
+          bellGain.gain.linearRampToValueAtTime(0.032, now + 0.005);
+          bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+          bellOsc.connect(bellGain);
+          bellGain.connect(audio.destination);
+          bellOsc.start(now);
+          bellOsc.stop(now + 0.25);
+        }
+        return;
+      }
+
       // Tactile profile: warm mechanical thock + crisp top switch click
       const bodyOsc = audio.createOscillator();
       const bodyGain = audio.createGain();
@@ -124,7 +177,7 @@ export function createSoundEngine(initialProfile = 'off') {
     if (!audio) return;
 
     const now = audio.currentTime;
-    const notes = [523.25, 659.25];
+    const notes = profile === 'typewriter' ? [1318.5, 1760] : [523.25, 659.25];
     notes.forEach((freq, idx) => {
       try {
         const osc = audio.createOscillator();
@@ -133,12 +186,12 @@ export function createSoundEngine(initialProfile = 'off') {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, t);
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.045, t + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        gain.gain.linearRampToValueAtTime(profile === 'typewriter' ? 0.036 : 0.045, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
         osc.connect(gain);
         gain.connect(audio.destination);
         osc.start(t);
-        osc.stop(t + 0.24);
+        osc.stop(t + 0.26);
       } catch {
         // Ignore
       }
@@ -152,3 +205,4 @@ export function createSoundEngine(initialProfile = 'off') {
     playComplete,
   };
 }
+

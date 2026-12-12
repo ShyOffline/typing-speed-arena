@@ -401,3 +401,71 @@ export function generateWeakKeyDrill(weakKeys = [], count = 35, randomFn = Math.
     targetKeys,
   };
 }
+
+const NUMBER_TOKENS = [
+  '16', '24', '42', '64', '75%', '108', '120', '256',
+  '3.14', '404', '512', '8.5', '900', '1998', '2026', '100%',
+];
+
+export function decorateWordsWithModifiers(
+  words,
+  { punctuation = false, numbers = false } = {},
+  randomFn = Math.random
+) {
+  if (!Array.isArray(words) || words.length === 0) return [];
+  if (!punctuation && !numbers) return [...words];
+
+  const out = [];
+  let capitalizeNext = punctuation;
+  let sentenceLen = 0;
+  let nextSentenceLimit = 6 + Math.floor(randomFn() * 6);
+
+  for (let i = 0; i < words.length; i++) {
+    let token = String(words[i] || '').trim();
+    if (!token) continue;
+
+    if (numbers && !capitalizeNext && randomFn() < 0.13) {
+      token = pickRandom(NUMBER_TOKENS, randomFn);
+    }
+
+    if (punctuation) {
+      if (capitalizeNext && /^[a-z]/.test(token)) {
+        token = token[0].toUpperCase() + token.slice(1);
+        capitalizeNext = false;
+      } else {
+        capitalizeNext = false;
+      }
+
+      sentenceLen += 1;
+      const isLast = i === words.length - 1;
+      const endsWithPunct = /[.,!?;:"']$/.test(token);
+
+      if (!endsWithPunct) {
+        if (isLast || sentenceLen >= nextSentenceLimit) {
+          const roll = randomFn();
+          const terminator = roll < 0.80 ? '.' : roll < 0.92 ? '?' : '!';
+          token += terminator;
+          sentenceLen = 0;
+          nextSentenceLimit = 6 + Math.floor(randomFn() * 6);
+          capitalizeNext = true;
+        } else if (sentenceLen >= 2) {
+          const midRoll = randomFn();
+          if (midRoll < 0.10) {
+            token += ',';
+          } else if (midRoll < 0.13) {
+            token += ';';
+          } else if (midRoll < 0.15) {
+            token += ':';
+          } else if (midRoll < 0.175 && /^[a-zA-Z]+$/.test(token)) {
+            token = `"${token}"`;
+          }
+        }
+      }
+    }
+
+    out.push(token);
+  }
+
+  return out;
+}
+

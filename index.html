@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-font-scale="md">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Typing Speed Arena — Offline Typing Trainer &amp; Key Heatmap</title>
   <meta
     name="description"
-    content="Offline-first typing speed trainer with timed, word count, code snippet, quote, custom text, and weak-key drill modes, live WPM analytics, and an interactive per-key heatmap."
+    content="Offline-first typing speed trainer with timed, word count, code snippet, quote, custom text, and weak-key drill modes, live WPM analytics, ghost pace caret, and an interactive per-key heatmap."
   />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <script>
@@ -15,12 +15,17 @@
         var raw = localStorage.getItem('typing-speed-arena:v1');
         if (raw) {
           var parsed = JSON.parse(raw);
-          if (parsed && parsed.settings && (parsed.settings.theme === 'light' || parsed.settings.theme === 'dark')) {
-            document.documentElement.setAttribute('data-theme', parsed.settings.theme);
+          if (parsed && parsed.settings) {
+            if (parsed.settings.theme === 'light' || parsed.settings.theme === 'dark') {
+              document.documentElement.setAttribute('data-theme', parsed.settings.theme);
+            }
+            if (parsed.settings.fontScale === 'sm' || parsed.settings.fontScale === 'md' || parsed.settings.fontScale === 'lg') {
+              document.documentElement.setAttribute('data-font-scale', parsed.settings.fontScale);
+            }
           }
         }
       } catch (e) {
-        // Fallback to dark theme
+        // Fallback to defaults
       }
     })();
   </script>
@@ -63,6 +68,63 @@
           <span class="btn-icon" id="btn-theme-icon" aria-hidden="true"></span>
           <span id="btn-theme-label">Light</span>
         </button>
+
+        <div class="settings-wrap">
+          <button
+            type="button"
+            class="icon-btn icon-only-btn"
+            id="btn-settings"
+            title="Arena preferences"
+            aria-label="Open preferences"
+            aria-expanded="false"
+            aria-controls="settings-popover"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.2" />
+              <path d="M8 1.5v1.6M8 12.9v1.6M2.4 4.8l1.4.8M12.2 10.4l1.4.8M2.4 11.2l1.4-.8M12.2 5.6l1.4-.8" />
+            </svg>
+          </button>
+
+          <div class="settings-popover hidden" id="settings-popover" role="dialog" aria-label="Typing preferences">
+            <div class="pref-row">
+              <span class="pref-label">Ghost Pace Caret</span>
+              <div class="segmented-group pref-group" id="pref-pace-group" role="group" aria-label="Ghost pace target">
+                <button type="button" class="seg-btn is-active" data-pace="off">Off</button>
+                <button type="button" class="seg-btn" data-pace="pb">PB</button>
+                <button type="button" class="seg-btn" data-pace="60">60</button>
+                <button type="button" class="seg-btn" data-pace="80">80</button>
+                <button type="button" class="seg-btn" data-pace="100">100</button>
+                <button type="button" class="seg-btn" data-pace="120">120</button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <span class="pref-label">Caret Style</span>
+              <div class="segmented-group pref-group" id="pref-caret-group" role="group" aria-label="Caret style">
+                <button type="button" class="seg-btn is-active" data-caret="line">Line</button>
+                <button type="button" class="seg-btn" data-caret="block">Block</button>
+                <button type="button" class="seg-btn" data-caret="underline">Underline</button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <span class="pref-label">Text Size</span>
+              <div class="segmented-group pref-group" id="pref-scale-group" role="group" aria-label="Typing text size">
+                <button type="button" class="seg-btn" data-scale="sm">S</button>
+                <button type="button" class="seg-btn is-active" data-scale="md">M</button>
+                <button type="button" class="seg-btn" data-scale="lg">L</button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <span class="pref-label">Live WPM Display</span>
+              <div class="segmented-group pref-group" id="pref-live-wpm-group" role="group" aria-label="Live WPM visibility">
+                <button type="button" class="seg-btn is-active" data-livewpm="true">Show</button>
+                <button type="button" class="seg-btn" data-livewpm="false">Hide</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -81,6 +143,17 @@
           <div class="toolbar-divider" aria-hidden="true"></div>
 
           <div class="segmented-group sub-group" id="sub-bar" aria-label="Mode options"></div>
+
+          <div class="toolbar-divider" id="mod-divider" aria-hidden="true"></div>
+
+          <div class="mod-group" id="mod-group" aria-label="Word modifiers">
+            <button type="button" class="toggle-chip" id="btn-mod-punct" aria-pressed="false" title="Include capitalization and punctuation">
+              Punctuation
+            </button>
+            <button type="button" class="toggle-chip" id="btn-mod-numbers" aria-pressed="false" title="Include numbers and percentages">
+              Numbers
+            </button>
+          </div>
 
           <button type="button" class="toggle-chip hidden" id="btn-auto-indent" aria-pressed="true" title="Automatically indent new lines in code mode">
             Auto-indent: On
@@ -114,13 +187,16 @@
         <!-- LIVE TYPING STAGE -->
         <div id="arena-stage" class="arena-stage">
           <div class="live-hud" id="live-hud">
-            <div class="hud-primary" id="hud-primary">30</div>
+            <div class="hud-left">
+              <div class="hud-primary" id="hud-primary">30</div>
+              <span class="caps-warning hidden" id="caps-warning" role="alert">Caps Lock is ON</span>
+            </div>
             <div class="hud-metrics">
-              <div class="hud-stat">
+              <div class="hud-stat" id="hud-wpm-wrap">
                 <span class="hud-val" id="hud-wpm">0</span>
                 <span class="hud-key">WPM</span>
               </div>
-              <div class="hud-stat">
+              <div class="hud-stat" id="hud-raw-wrap">
                 <span class="hud-val" id="hud-raw">0</span>
                 <span class="hud-key">RAW</span>
               </div>
@@ -153,7 +229,8 @@
 
             <div class="typing-surface" id="typing-surface">
               <div class="typing-track" id="typing-track">
-                <div class="typing-caret is-idle" id="typing-caret" aria-hidden="true"></div>
+                <div class="pace-caret hidden" id="pace-caret" aria-hidden="true"></div>
+                <div class="typing-caret is-idle style-line" id="typing-caret" aria-hidden="true"></div>
                 <div class="typing-words" id="typing-words"></div>
               </div>
             </div>
@@ -198,6 +275,7 @@
                 </svg>
                 <span>New Personal Best</span>
               </span>
+              <span class="hero-delta hidden" id="res-delta"></span>
             </div>
 
             <div class="results-subgrid">
@@ -252,6 +330,13 @@
                 </svg>
                 <span>Drill Weak Keys</span>
               </button>
+              <button type="button" class="btn-ghost" id="btn-copy-result" title="Copy run summary to clipboard">
+                <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="4.5" width="8" height="9.5" rx="1.5" />
+                  <path d="M3 10.5V3a1 1 0 0 1 1-1h6" />
+                </svg>
+                <span>Copy Summary</span>
+              </button>
             </div>
           </div>
         </div>
@@ -262,7 +347,7 @@
         <div class="section-header">
           <div>
             <h2>Per-Key Performance Heatmap</h2>
-            <p class="section-subtitle">Tracks accuracy, speed latency, and common mis-presses across all local sessions.</p>
+            <p class="section-subtitle">Tracks accuracy, speed latency, finger balance, and transition bottlenecks locally.</p>
           </div>
           <div class="heatmap-header-actions">
             <div class="segmented-group" id="heatmap-metric-bar" role="group" aria-label="Heatmap metric">
@@ -325,6 +410,25 @@
             </div>
           </div>
         </div>
+
+        <div class="heatmap-analytics-grid">
+          <div class="inspector-panel" id="finger-stats-panel">
+            <div class="panel-head-inline">
+              <h3>Finger &amp; Hand Balance</h3>
+              <span class="hand-balance-summary" id="hand-balance-summary"></span>
+            </div>
+            <div id="finger-stats-list" class="finger-stats-list">
+              <p class="empty-note">Complete a typing test to inspect per-finger speed and accuracy.</p>
+            </div>
+          </div>
+
+          <div class="weak-rank-panel" id="bigram-stats-panel">
+            <h3>Slowest Key Transitions</h3>
+            <div id="bigram-stats-list" class="bigram-stats-list">
+              <p class="empty-note">Complete a typing test to discover your slowest two-key transitions.</p>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- HISTORY VIEW -->
@@ -374,6 +478,17 @@
             <span class="summary-label">Last 14 Days</span>
             <div class="activity-dots" id="hist-activity-dots"></div>
           </div>
+        </div>
+
+        <div class="chart-card trend-card">
+          <div class="chart-head">
+            <span class="chart-title">Speed Trend Over Sessions</span>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="swatch swatch-wpm"></i>WPM</span>
+              <span class="legend-item"><i class="swatch swatch-avg"></i>5-Run Avg</span>
+            </div>
+          </div>
+          <div class="chart-wrap" id="history-trend-chart"></div>
         </div>
 
         <div class="pb-section">

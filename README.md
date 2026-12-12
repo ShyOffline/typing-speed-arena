@@ -6,9 +6,9 @@ A clean, distraction-free, **100% offline-first** typing speed trainer and per-k
 
 ### Option 1 (Recommended — Offline ZIP Release, No Git or Node required)
 
-**[⬇ Download `typing-speed-arena-v1.0.1.zip`](https://github.com/ShyOffline/typing-speed-arena/releases/download/v1.0.1/typing-speed-arena-v1.0.1.zip)** · **[View Latest Release](https://github.com/ShyOffline/typing-speed-arena/releases/latest)**
+**[⬇ Download `typing-speed-arena-v1.1.0.zip`](https://github.com/ShyOffline/typing-speed-arena/releases/download/v1.1.0/typing-speed-arena-v1.1.0.zip)** · **[View Latest Release](https://github.com/ShyOffline/typing-speed-arena/releases/latest)**
 
-1. Download **`typing-speed-arena-v1.0.1.zip`** from the link above (or from **Releases** in the right-hand GitHub sidebar).
+1. Download **`typing-speed-arena-v1.1.0.zip`** from the link above (or from **Releases** in the right-hand GitHub sidebar).
 2. Unzip the archive into any folder.
 3. Double-click **`index.html`** to open it directly in any modern browser — it works completely offline with zero build step, server, or network requests.
 
@@ -33,21 +33,21 @@ python3 -m http.server 8000
 
 ## Features
 
-- **5 Practice Modes**
-  - **Timed Mode** — `15s`, `30s`, `60s`, and `120s` sprints with continuous word generation.
-  - **Word Count Mode** — `25`, `50`, and `100` word runs.
-  - **Real Code Snippets** — 25 curated idioms across **JavaScript**, **Python**, **TypeScript**, **Rust**, and **Bash**, featuring editor-style line numbers, active-line highlight, and toggleable **Auto-indent** that keeps WPM scoring fair.
+- **5 Practice Modes + Modifiers**
+  - **Timed Mode** — `15s`, `30s`, `60s`, and `120s` sprints with continuous word generation plus toggleable **Punctuation** and **Numbers** modifiers.
+  - **Word Count Mode** — `25`, `50`, and `100` word runs with **Punctuation** and **Numbers** modifiers.
+  - **Real Code Snippets** — 25 curated idioms across **JavaScript**, **Python**, **TypeScript**, **Rust**, and **Bash**, featuring syntax highlighting on typed tokens, editor-style line numbers, active-line highlight, and toggleable **Auto-indent**.
   - **Quotes & Custom Text** — Curated **Short**, **Medium**, and **Long** quotes, plus a **Custom** text composer (`Ctrl`+`Enter` quick-start) with smart-quote normalization.
   - **Weak Keys Drill** — Automatically builds targeted practice (`25` or `50` words) weighted toward your slowest and lowest-accuracy keys.
-- **Zero-Lag Typing Experience**
-  - Exact 3-line smooth-scrolling viewport, live character-by-character highlighting (`correct`, `incorrect`, `extra`), smooth GPU-composited caret, focus dimming while typing, and instant keyboard restart (`Tab + Enter` or `Esc`).
-  - Live **WPM**, **Raw WPM**, **Accuracy %**, mode **Personal Best** target, and progress indicator.
-  - Optional synthesized **Web Audio API** keystroke profiles (`Off`, `Subtle`, `Tactile`).
-- **Analytics & Per-Key Heatmap**
-  - Post-run results screen displaying **WPM**, **Raw WPM**, **Accuracy %**, **Consistency %**, character breakdown (`correct / incorrect / extra / missed`), and an interactive **WPM-over-time SVG graph** with error markers.
-  - Full interactive **ANSI Keyboard Heatmap** scoring combined weakness, error rate, and per-key latency (with outlier filtering and mistyped substitution tracking).
+- **Zero-Lag Typing Experience & Preferences**
+  - Exact 3-line smooth-scrolling viewport, configurable caret styles (`Line`, `Block`, `Underline`), text size scaling (`S` / `M` / `L`), **Ghost Pace Caret** (`PB` or `60`–`120` WPM), and Caps Lock warning.
+  - Live **WPM**, **Raw WPM**, **Accuracy %**, mode **Personal Best** target, and blind-mode toggle to hide live speed.
+  - Optional synthesized **Web Audio API** sound profiles (`Off`, `Subtle`, `Tactile`, `Typewriter`).
+- **Analytics, Finger Balance & Per-Key Heatmap**
+  - Post-run results with **WPM**, **Raw WPM**, **Accuracy %**, **Consistency %**, character breakdown, **vs PB** delta, **Copy Summary**, and an interactive **WPM-over-time SVG graph**.
+  - Full interactive **ANSI Keyboard Heatmap**, **Finger & Hand Balance**, **Slowest Key Transitions (Bigrams)**, and a multi-session **Speed Trend** SVG chart in History.
 - **100% Local Persistence & Backup**
-  - Saves personal bests per mode, run history (up to 250 runs), local daily streaks, and theme/audio preferences in `localStorage`.
+  - Saves personal bests per mode (including modifier variants), run history (up to 250 runs), local daily streaks, and preferences in `localStorage`.
   - **JSON Export / Import** (`Merge` or `Replace` strategies) to back up or transfer stats across browsers and devices.
 
 ## Keyboard Shortcuts

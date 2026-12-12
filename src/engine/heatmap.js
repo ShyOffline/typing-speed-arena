@@ -248,3 +248,216 @@ export function summarizeHeatmap(heatmap) {
     medianLatencyMs: computeMedianLatency(heatmap),
   };
 }
+
+export const FINGER_ORDER = [
+  'l-pinky',
+  'l-ring',
+  'l-middle',
+  'l-index',
+  'thumb',
+  'r-index',
+  'r-middle',
+  'r-ring',
+  'r-pinky',
+];
+
+export const FINGER_LABELS = {
+  'l-pinky': { label: 'L Pinky', hand: 'left' },
+  'l-ring': { label: 'L Ring', hand: 'left' },
+  'l-middle': { label: 'L Middle', hand: 'left' },
+  'l-index': { label: 'L Index', hand: 'left' },
+  'thumb': { label: 'Thumbs', hand: 'thumb' },
+  'r-index': { label: 'R Index', hand: 'right' },
+  'r-middle': { label: 'R Middle', hand: 'right' },
+  'r-ring': { label: 'R Ring', hand: 'right' },
+  'r-pinky': { label: 'R Pinky', hand: 'right' },
+};
+
+export const KEY_TO_FINGER = {
+  '`': 'l-pinky', '1': 'l-pinky', 'q': 'l-pinky', 'a': 'l-pinky', 'z': 'l-pinky', 'tab': 'l-pinky',
+  '2': 'l-ring', 'w': 'l-ring', 's': 'l-ring', 'x': 'l-ring',
+  '3': 'l-middle', 'e': 'l-middle', 'd': 'l-middle', 'c': 'l-middle',
+  '4': 'l-index', '5': 'l-index', 'r': 'l-index', 't': 'l-index',
+  'f': 'l-index', 'g': 'l-index', 'v': 'l-index', 'b': 'l-index',
+  'space': 'thumb',
+  '6': 'r-index', '7': 'r-index', 'y': 'r-index', 'u': 'r-index',
+  'h': 'r-index', 'j': 'r-index', 'n': 'r-index', 'm': 'r-index',
+  '8': 'r-middle', 'i': 'r-middle', 'k': 'r-middle', ',': 'r-middle',
+  '9': 'r-ring', 'o': 'r-ring', 'l': 'r-ring', '.': 'r-ring',
+  '0': 'r-pinky', '-': 'r-pinky', '=': 'r-pinky', 'p': 'r-pinky',
+  '[': 'r-pinky', ']': 'r-pinky', '\\': 'r-pinky', ';': 'r-pinky',
+  '\'': 'r-pinky', '/': 'r-pinky', 'enter': 'r-pinky',
+};
+
+export function computeFingerStats(heatmap) {
+  const buckets = {};
+  for (const id of FINGER_ORDER) {
+    buckets[id] = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+  }
+
+  if (heatmap && typeof heatmap === 'object') {
+    for (const [key, stat] of Object.entries(heatmap)) {
+      const finger = KEY_TO_FINGER[key];
+      if (!finger || !stat) continue;
+      buckets[finger].hits += stat.hits || 0;
+      buckets[finger].misses += stat.misses || 0;
+      buckets[finger].totalLatencyMs += stat.totalLatencyMs || 0;
+      buckets[finger].latencySamples += stat.latencySamples || 0;
+    }
+  }
+
+  const medianLatency = computeMedianLatency(heatmap);
+  const fingers = FINGER_ORDER.map((id) => {
+    const b = buckets[id];
+    const scored = scoreKey(b, medianLatency);
+    const meta = FINGER_LABELS[id];
+    return {
+      id,
+      label: meta.label,
+      hand: meta.hand,
+      ...scored,
+    };
+  });
+
+  const leftBucket = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+  const rightBucket = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+  for (const f of fingers) {
+    const target = f.hand === 'left' ? leftBucket : f.hand === 'right' ? rightBucket : null;
+    if (!target) continue;
+    target.hits += f.hits;
+    target.misses += f.misses;
+    target.totalLatencyMs += buckets[f.id].totalLatencyMs;
+    target.latencySamples += buckets[f.id].latencySamples;
+  }
+
+  const leftAttempts = leftBucket.hits + leftBucket.misses;
+  const rightAttempts = rightBucket.hits + rightBucket.misses;
+
+  return {
+    fingers,
+    handBalance: {
+      leftAttempts,
+      rightAttempts,
+      leftAccuracy: leftAttempts > 0 ? round1((leftBucket.hits / leftAttempts) * 100) : 100,
+      rightAccuracy: rightAttempts > 0 ? round1((rightBucket.hits / rightAttempts) * 100) : 100,
+      leftAvgLatencyMs: leftBucket.latencySamples > 0
+        ? Math.round(leftBucket.totalLatencyMs / leftBucket.latencySamples)
+        : null,
+      rightAvgLatencyMs: rightBucket.latencySamples > 0
+        ? Math.round(rightBucket.totalLatencyMs / rightBucket.latencySamples)
+        : null,
+    },
+  };
+}
+
+export const MAX_BIGRAM_LATENCY_MS = 1500;
+
+export function mergeBigramEvents(existingBigrams, events) {
+  const next = {};
+  if (existingBigrams && typeof existingBigrams === 'object') {
+    for (const [pair, stat] of Object.entries(existingBigrams)) {
+      if (!stat || typeof stat !== 'object') continue;
+      next[pair] = {
+        hits: Number.isFinite(stat.hits) ? Math.max(0, Math.floor(stat.hits)) : 0,
+        misses: Number.isFinite(stat.misses) ? Math.max(0, Math.floor(stat.misses)) : 0,
+        totalLatencyMs: Number.isFinite(stat.totalLatencyMs) ? Math.max(0, Math.round(stat.totalLatencyMs)) : 0,
+        latencySamples: Number.isFinite(stat.latencySamples) ? Math.max(0, Math.floor(stat.latencySamples)) : 0,
+      };
+    }
+  }
+
+  if (!Array.isArray(events) || events.length < 2) return next;
+
+  for (let i = 1; i < events.length; i++) {
+    const prevEv = events[i - 1];
+    const currEv = events[i];
+    if (!prevEv || !currEv) continue;
+
+    const fromKey = normalizeKey(prevEv.expected);
+    const toKey = normalizeKey(currEv.expected);
+    if (!fromKey || !toKey) continue;
+    if (
+      fromKey === 'space' || fromKey === 'enter' || fromKey === 'tab' ||
+      toKey === 'space' || toKey === 'enter' || toKey === 'tab'
+    ) {
+      continue;
+    }
+
+    const pair = `${fromKey}>${toKey}`;
+    if (!next[pair]) {
+      next[pair] = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+    }
+    const stat = next[pair];
+    if (currEv.typed === currEv.expected) {
+      stat.hits += 1;
+    } else {
+      stat.misses += 1;
+    }
+    if (
+      typeof currEv.latencyMs === 'number' &&
+      Number.isFinite(currEv.latencyMs) &&
+      currEv.latencyMs > 0 &&
+      currEv.latencyMs <= MAX_BIGRAM_LATENCY_MS
+    ) {
+      stat.totalLatencyMs += Math.round(currEv.latencyMs);
+      stat.latencySamples += 1;
+    }
+  }
+
+  return next;
+}
+
+export function getWeakestBigrams(bigrams, { limit = 8, minAttempts = 2 } = {}) {
+  if (!bigrams || typeof bigrams !== 'object') return [];
+  const averages = [];
+  for (const stat of Object.values(bigrams)) {
+    if (stat && stat.latencySamples > 0 && stat.totalLatencyMs > 0) {
+      averages.push(stat.totalLatencyMs / stat.latencySamples);
+    }
+  }
+  averages.sort((a, b) => a - b);
+  const medianLatency = averages.length > 0
+    ? Math.round(averages[Math.floor(averages.length / 2)])
+    : 180;
+
+  const collect = (threshold) => {
+    const list = [];
+    for (const [pair, stat] of Object.entries(bigrams)) {
+      const sep = pair.indexOf('>');
+      if (sep <= 0) continue;
+      const from = pair.slice(0, sep);
+      const to = pair.slice(sep + 1);
+      const scored = scoreKey(stat, medianLatency);
+      if (scored.attempts >= threshold) {
+        list.push({
+          pair,
+          from,
+          to,
+          attempts: scored.attempts,
+          hits: scored.hits,
+          misses: scored.misses,
+          accuracy: scored.accuracy,
+          errorRate: scored.errorRate,
+          avgLatencyMs: scored.avgLatencyMs,
+          score: scored.rankScore,
+        });
+      }
+    }
+    return list;
+  };
+
+  let candidates = collect(minAttempts);
+  if (candidates.length < 2 && minAttempts > 1) {
+    candidates = collect(1);
+  }
+
+  candidates.sort((a, b) => (
+    b.score - a.score ||
+    (b.avgLatencyMs || 0) - (a.avgLatencyMs || 0) ||
+    b.errorRate - a.errorRate ||
+    b.attempts - a.attempts
+  ));
+
+  return candidates.slice(0, Math.max(1, limit));
+}
+

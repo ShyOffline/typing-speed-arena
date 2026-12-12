@@ -1,8 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_BIGRAM_LATENCY_MS,
   MAX_TRACKED_LATENCY_MS,
+  computeFingerStats,
+  getWeakestBigrams,
   getWeakestKeys,
+  mergeBigramEvents,
   mergeKeyEvents,
   normalizeKey,
   scoreKey,
@@ -93,5 +97,41 @@ describe('heatmap scoring and weak-key drills', () => {
     assert.equal(runMap[';'].misses, 1);
     assert.equal(runMap['\''].hits, 1);
     assert.equal(runMap['\''].misses, 1);
+  });
+
+  it('aggregates per-finger accuracy, hand balance, and bigram transition bottlenecks', () => {
+    const hm = mergeKeyEvents({}, [
+      { expected: 'a', typed: 'a', latencyMs: 140 },
+      { expected: 'q', typed: 'w', latencyMs: 220 },
+      { expected: 'j', typed: 'j', latencyMs: 110 },
+      { expected: 'k', typed: 'k', latencyMs: 120 },
+    ]);
+
+    const { fingers, handBalance } = computeFingerStats(hm);
+    const lPinky = fingers.find((f) => f.id === 'l-pinky');
+    assert.equal(lPinky.attempts, 2);
+    assert.equal(lPinky.accuracy, 50);
+    assert.equal(handBalance.leftAttempts, 2);
+    assert.equal(handBalance.rightAttempts, 2);
+    assert.equal(handBalance.leftAccuracy, 50);
+    assert.equal(handBalance.rightAccuracy, 100);
+
+    const bigrams = mergeBigramEvents({}, [
+      { expected: 'p', typed: 'p', latencyMs: null },
+      { expected: 'r', typed: 't', latencyMs: 320 },
+      { expected: ' ', typed: ' ', latencyMs: 120 }, // excluded from bigram pairs
+      { expected: 'p', typed: 'p', latencyMs: 140 },
+      { expected: 'r', typed: 't', latencyMs: MAX_BIGRAM_LATENCY_MS + 500 }, // outlier latency ignored
+      { expected: 't', typed: 't', latencyMs: 110 },
+      { expected: 'h', typed: 'h', latencyMs: 100 },
+    ]);
+
+    assert.equal(bigrams['p>r'].misses, 2);
+    assert.equal(bigrams['p>r'].latencySamples, 1);
+    assert.equal(bigrams['r> '], undefined);
+
+    const weakestBigrams = getWeakestBigrams(bigrams, { limit: 5, minAttempts: 1 });
+    assert.equal(weakestBigrams[0].pair, 'p>r');
+    assert.equal(weakestBigrams[0].accuracy, 0);
   });
 });

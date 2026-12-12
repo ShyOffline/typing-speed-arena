@@ -408,7 +408,74 @@
         targetKeys,
       };
     }
-    return { COMMON_WORDS, generateWordList, generateWeakKeyDrill };
+
+    const NUMBER_TOKENS = [
+      '16', '24', '42', '64', '75%', '108', '120', '256',
+      '3.14', '404', '512', '8.5', '900', '1998', '2026', '100%',
+    ];
+
+    function decorateWordsWithModifiers(
+      words,
+      { punctuation = false, numbers = false } = {},
+      randomFn = Math.random
+    ) {
+      if (!Array.isArray(words) || words.length === 0) return [];
+      if (!punctuation && !numbers) return [...words];
+
+      const out = [];
+      let capitalizeNext = punctuation;
+      let sentenceLen = 0;
+      let nextSentenceLimit = 6 + Math.floor(randomFn() * 6);
+
+      for (let i = 0; i < words.length; i++) {
+        let token = String(words[i] || '').trim();
+        if (!token) continue;
+
+        if (numbers && !capitalizeNext && randomFn() < 0.13) {
+          token = pickRandom(NUMBER_TOKENS, randomFn);
+        }
+
+        if (punctuation) {
+          if (capitalizeNext && /^[a-z]/.test(token)) {
+            token = token[0].toUpperCase() + token.slice(1);
+            capitalizeNext = false;
+          } else {
+            capitalizeNext = false;
+          }
+
+          sentenceLen += 1;
+          const isLast = i === words.length - 1;
+          const endsWithPunct = /[.,!?;:"']$/.test(token);
+
+          if (!endsWithPunct) {
+            if (isLast || sentenceLen >= nextSentenceLimit) {
+              const roll = randomFn();
+              const terminator = roll < 0.80 ? '.' : roll < 0.92 ? '?' : '!';
+              token += terminator;
+              sentenceLen = 0;
+              nextSentenceLimit = 6 + Math.floor(randomFn() * 6);
+              capitalizeNext = true;
+            } else if (sentenceLen >= 2) {
+              const midRoll = randomFn();
+              if (midRoll < 0.10) {
+                token += ',';
+              } else if (midRoll < 0.13) {
+                token += ';';
+              } else if (midRoll < 0.15) {
+                token += ':';
+              } else if (midRoll < 0.175 && /^[a-zA-Z]+$/.test(token)) {
+                token = `"${token}"`;
+              }
+            }
+          }
+        }
+
+        out.push(token);
+      }
+
+      return out;
+    }
+    return { COMMON_WORDS, generateWordList, generateWeakKeyDrill, decorateWordsWithModifiers };
   })();
 
   __modules['src/content/snippets.js'] = (function () {
@@ -855,7 +922,128 @@
         : pool;
       return filtered[Math.floor(randomFn() * filtered.length)];
     }
-    return { CODE_LANGUAGES, CODE_SNIPPETS, getSnippetsByLanguage, getNextSnippet };
+
+    const KEYWORDS_BY_LANG = {
+      javascript: new Set([
+        'export', 'import', 'from', 'function', 'const', 'let', 'var', 'return',
+        'async', 'await', 'if', 'else', 'for', 'while', 'try', 'catch', 'throw',
+        'new', 'typeof', 'undefined', 'null', 'true', 'false', 'class',
+      ]),
+      typescript: new Set([
+        'export', 'import', 'from', 'function', 'const', 'let', 'var', 'return',
+        'async', 'await', 'if', 'else', 'for', 'while', 'try', 'catch', 'throw',
+        'new', 'type', 'interface', 'class', 'private', 'readonly', 'switch',
+        'case', 'default', 'as', 'satisfies', 'never', 'unknown', 'keyof', 'extends',
+        'true', 'false', 'null', 'undefined', 'of',
+      ]),
+      python: new Set([
+        'def', 'return', 'if', 'else', 'elif', 'for', 'in', 'while', 'try',
+        'except', 'finally', 'raise', 'yield', 'import', 'from', 'as', 'class',
+        'with', 'lambda', 'not', 'and', 'or', 'True', 'False', 'None',
+      ]),
+      rust: new Set([
+        'pub', 'fn', 'let', 'mut', 'if', 'else', 'for', 'in', 'while', 'return',
+        'use', 'struct', 'enum', 'impl', 'match', 'as', 'where', 'true', 'false',
+        'None', 'Some', 'Ok', 'Err',
+      ]),
+      bash: new Set([
+        'set', 'for', 'in', 'do', 'done', 'if', 'then', 'else', 'fi', 'while',
+        'read', 'exit', 'echo', 'cd', 'grep', 'sort', 'uniq', 'head', 'cat',
+        'mkdir', 'zip', 'curl', 'sleep', 'git', 'sha256sum', 'date',
+      ]),
+    };
+
+    const BUILTIN_TYPES = new Set([
+      'Map', 'Set', 'Promise', 'Error', 'Array', 'Object', 'AbortSignal',
+      'Result', 'Option', 'Vec', 'String', 'HashMap', 'ParseIntError',
+      'u16', 'u32', 'usize', 'f64', 'str', 'bool', 'list', 'dict', 'tuple',
+      'int', 'float', 'object', 'string', 'number', 'boolean', 'void', 'any',
+    ]);
+
+    function tokenizeCode(code, language = 'javascript') {
+      const src = String(code || '');
+      const tokens = new Array(src.length).fill('plain');
+      const keywords = KEYWORDS_BY_LANG[language] || KEYWORDS_BY_LANG.javascript;
+      const hashComments = language === 'python' || language === 'bash';
+      const slashComments = language === 'javascript' || language === 'typescript' || language === 'rust';
+
+      let i = 0;
+      while (i < src.length) {
+        const ch = src[i];
+
+        // Comments
+        if ((hashComments && ch === '#') || (slashComments && ch === '/' && src[i + 1] === '/')) {
+          while (i < src.length && src[i] !== '\n') {
+            tokens[i] = 'comment';
+            i += 1;
+          }
+          continue;
+        }
+
+        // String literals
+        const isRustChar = language === 'rust' && ch === '\'' && !(
+          (i + 2 < src.length && src[i + 2] === '\'') ||
+          (i + 3 < src.length && src[i + 1] === '\\' && src[i + 3] === '\'')
+        );
+        if ((ch === '"' || ch === '\'' || ch === '`') && !isRustChar) {
+          const quote = ch;
+          tokens[i] = 'string';
+          i += 1;
+          while (i < src.length && src[i] !== '\n') {
+            tokens[i] = 'string';
+            if (src[i] === '\\' && i + 1 < src.length && src[i + 1] !== '\n') {
+              i += 1;
+              tokens[i] = 'string';
+              i += 1;
+              continue;
+            }
+            if (src[i] === quote) {
+              i += 1;
+              break;
+            }
+            i += 1;
+          }
+          continue;
+        }
+
+        // Numbers at word boundary
+        const prevIsIdent = i > 0 && /[A-Za-z0-9_$]/.test(src[i - 1]);
+        if (!prevIsIdent && /[0-9]/.test(ch)) {
+          const match = /^[0-9]+(?:\.[0-9]+)?/.exec(src.slice(i));
+          if (match) {
+            for (let k = 0; k < match[0].length; k++) {
+              tokens[i + k] = 'number';
+            }
+            i += match[0].length;
+            continue;
+          }
+        }
+
+        // Identifiers -> keyword or type
+        if (/[A-Za-z_$]/.test(ch)) {
+          const match = /^[A-Za-z0-9_$]+/.exec(src.slice(i));
+          if (match) {
+            const word = match[0];
+            let tok = 'plain';
+            if (keywords.has(word)) {
+              tok = 'keyword';
+            } else if (BUILTIN_TYPES.has(word) || /^[A-Z][a-z][A-Za-z0-9]*$/.test(word)) {
+              tok = 'type';
+            }
+            for (let k = 0; k < word.length; k++) {
+              tokens[i + k] = tok;
+            }
+            i += word.length;
+            continue;
+          }
+        }
+
+        i += 1;
+      }
+
+      return tokens;
+    }
+    return { CODE_LANGUAGES, CODE_SNIPPETS, getSnippetsByLanguage, getNextSnippet, tokenizeCode };
   })();
 
   __modules['src/content/quotes.js'] = (function () {
@@ -1121,7 +1309,32 @@
         timeline: Array.isArray(timeline) ? timeline.map((pt) => ({ ...pt })) : [],
       };
     }
-    return { clamp, round1, calculateWpm, calculateRawWpm, calculateAccuracy, calculateConsistency, computeRunSummary };
+
+    function calculatePaceCharOffset(elapsedMs, paceWpm) {
+      if (!Number.isFinite(elapsedMs) || !Number.isFinite(paceWpm)) return 0;
+      if (elapsedMs <= 0 || paceWpm <= 0) return 0;
+      return (elapsedMs / 60000) * (paceWpm * 5);
+    }
+
+    function computeMovingAverage(values, windowSize = 5) {
+      if (!Array.isArray(values) || values.length === 0) return [];
+      const win = Math.max(1, Math.floor(windowSize));
+      const out = [];
+      for (let i = 0; i < values.length; i++) {
+        const start = Math.max(0, i - win + 1);
+        let sum = 0;
+        let count = 0;
+        for (let j = start; j <= i; j++) {
+          if (typeof values[j] === 'number' && Number.isFinite(values[j])) {
+            sum += values[j];
+            count += 1;
+          }
+        }
+        out.push(count > 0 ? round1(sum / count) : 0);
+      }
+      return out;
+    }
+    return { clamp, round1, calculateWpm, calculateRawWpm, calculateAccuracy, calculateConsistency, computeRunSummary, calculatePaceCharOffset, computeMovingAverage };
   })();
 
   __modules['src/engine/heatmap.js'] = (function () {
@@ -1374,18 +1587,233 @@
         medianLatencyMs: computeMedianLatency(heatmap),
       };
     }
-    return { MAX_TRACKED_LATENCY_MS, SHIFT_TO_BASE_KEY, normalizeKey, createEmptyKeyStat, mergeKeyEvents, recordKeyEvent, computeMedianLatency, scoreKey, getWeakestKeys, summarizeHeatmap };
+
+    const FINGER_ORDER = [
+      'l-pinky',
+      'l-ring',
+      'l-middle',
+      'l-index',
+      'thumb',
+      'r-index',
+      'r-middle',
+      'r-ring',
+      'r-pinky',
+    ];
+
+    const FINGER_LABELS = {
+      'l-pinky': { label: 'L Pinky', hand: 'left' },
+      'l-ring': { label: 'L Ring', hand: 'left' },
+      'l-middle': { label: 'L Middle', hand: 'left' },
+      'l-index': { label: 'L Index', hand: 'left' },
+      'thumb': { label: 'Thumbs', hand: 'thumb' },
+      'r-index': { label: 'R Index', hand: 'right' },
+      'r-middle': { label: 'R Middle', hand: 'right' },
+      'r-ring': { label: 'R Ring', hand: 'right' },
+      'r-pinky': { label: 'R Pinky', hand: 'right' },
+    };
+
+    const KEY_TO_FINGER = {
+      '`': 'l-pinky', '1': 'l-pinky', 'q': 'l-pinky', 'a': 'l-pinky', 'z': 'l-pinky', 'tab': 'l-pinky',
+      '2': 'l-ring', 'w': 'l-ring', 's': 'l-ring', 'x': 'l-ring',
+      '3': 'l-middle', 'e': 'l-middle', 'd': 'l-middle', 'c': 'l-middle',
+      '4': 'l-index', '5': 'l-index', 'r': 'l-index', 't': 'l-index',
+      'f': 'l-index', 'g': 'l-index', 'v': 'l-index', 'b': 'l-index',
+      'space': 'thumb',
+      '6': 'r-index', '7': 'r-index', 'y': 'r-index', 'u': 'r-index',
+      'h': 'r-index', 'j': 'r-index', 'n': 'r-index', 'm': 'r-index',
+      '8': 'r-middle', 'i': 'r-middle', 'k': 'r-middle', ',': 'r-middle',
+      '9': 'r-ring', 'o': 'r-ring', 'l': 'r-ring', '.': 'r-ring',
+      '0': 'r-pinky', '-': 'r-pinky', '=': 'r-pinky', 'p': 'r-pinky',
+      '[': 'r-pinky', ']': 'r-pinky', '\\': 'r-pinky', ';': 'r-pinky',
+      '\'': 'r-pinky', '/': 'r-pinky', 'enter': 'r-pinky',
+    };
+
+    function computeFingerStats(heatmap) {
+      const buckets = {};
+      for (const id of FINGER_ORDER) {
+        buckets[id] = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+      }
+
+      if (heatmap && typeof heatmap === 'object') {
+        for (const [key, stat] of Object.entries(heatmap)) {
+          const finger = KEY_TO_FINGER[key];
+          if (!finger || !stat) continue;
+          buckets[finger].hits += stat.hits || 0;
+          buckets[finger].misses += stat.misses || 0;
+          buckets[finger].totalLatencyMs += stat.totalLatencyMs || 0;
+          buckets[finger].latencySamples += stat.latencySamples || 0;
+        }
+      }
+
+      const medianLatency = computeMedianLatency(heatmap);
+      const fingers = FINGER_ORDER.map((id) => {
+        const b = buckets[id];
+        const scored = scoreKey(b, medianLatency);
+        const meta = FINGER_LABELS[id];
+        return {
+          id,
+          label: meta.label,
+          hand: meta.hand,
+          ...scored,
+        };
+      });
+
+      const leftBucket = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+      const rightBucket = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+      for (const f of fingers) {
+        const target = f.hand === 'left' ? leftBucket : f.hand === 'right' ? rightBucket : null;
+        if (!target) continue;
+        target.hits += f.hits;
+        target.misses += f.misses;
+        target.totalLatencyMs += buckets[f.id].totalLatencyMs;
+        target.latencySamples += buckets[f.id].latencySamples;
+      }
+
+      const leftAttempts = leftBucket.hits + leftBucket.misses;
+      const rightAttempts = rightBucket.hits + rightBucket.misses;
+
+      return {
+        fingers,
+        handBalance: {
+          leftAttempts,
+          rightAttempts,
+          leftAccuracy: leftAttempts > 0 ? round1((leftBucket.hits / leftAttempts) * 100) : 100,
+          rightAccuracy: rightAttempts > 0 ? round1((rightBucket.hits / rightAttempts) * 100) : 100,
+          leftAvgLatencyMs: leftBucket.latencySamples > 0
+            ? Math.round(leftBucket.totalLatencyMs / leftBucket.latencySamples)
+            : null,
+          rightAvgLatencyMs: rightBucket.latencySamples > 0
+            ? Math.round(rightBucket.totalLatencyMs / rightBucket.latencySamples)
+            : null,
+        },
+      };
+    }
+
+    const MAX_BIGRAM_LATENCY_MS = 1500;
+
+    function mergeBigramEvents(existingBigrams, events) {
+      const next = {};
+      if (existingBigrams && typeof existingBigrams === 'object') {
+        for (const [pair, stat] of Object.entries(existingBigrams)) {
+          if (!stat || typeof stat !== 'object') continue;
+          next[pair] = {
+            hits: Number.isFinite(stat.hits) ? Math.max(0, Math.floor(stat.hits)) : 0,
+            misses: Number.isFinite(stat.misses) ? Math.max(0, Math.floor(stat.misses)) : 0,
+            totalLatencyMs: Number.isFinite(stat.totalLatencyMs) ? Math.max(0, Math.round(stat.totalLatencyMs)) : 0,
+            latencySamples: Number.isFinite(stat.latencySamples) ? Math.max(0, Math.floor(stat.latencySamples)) : 0,
+          };
+        }
+      }
+
+      if (!Array.isArray(events) || events.length < 2) return next;
+
+      for (let i = 1; i < events.length; i++) {
+        const prevEv = events[i - 1];
+        const currEv = events[i];
+        if (!prevEv || !currEv) continue;
+
+        const fromKey = normalizeKey(prevEv.expected);
+        const toKey = normalizeKey(currEv.expected);
+        if (!fromKey || !toKey) continue;
+        if (
+          fromKey === 'space' || fromKey === 'enter' || fromKey === 'tab' ||
+          toKey === 'space' || toKey === 'enter' || toKey === 'tab'
+        ) {
+          continue;
+        }
+
+        const pair = `${fromKey}>${toKey}`;
+        if (!next[pair]) {
+          next[pair] = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0 };
+        }
+        const stat = next[pair];
+        if (currEv.typed === currEv.expected) {
+          stat.hits += 1;
+        } else {
+          stat.misses += 1;
+        }
+        if (
+          typeof currEv.latencyMs === 'number' &&
+          Number.isFinite(currEv.latencyMs) &&
+          currEv.latencyMs > 0 &&
+          currEv.latencyMs <= MAX_BIGRAM_LATENCY_MS
+        ) {
+          stat.totalLatencyMs += Math.round(currEv.latencyMs);
+          stat.latencySamples += 1;
+        }
+      }
+
+      return next;
+    }
+
+    function getWeakestBigrams(bigrams, { limit = 8, minAttempts = 2 } = {}) {
+      if (!bigrams || typeof bigrams !== 'object') return [];
+      const averages = [];
+      for (const stat of Object.values(bigrams)) {
+        if (stat && stat.latencySamples > 0 && stat.totalLatencyMs > 0) {
+          averages.push(stat.totalLatencyMs / stat.latencySamples);
+        }
+      }
+      averages.sort((a, b) => a - b);
+      const medianLatency = averages.length > 0
+        ? Math.round(averages[Math.floor(averages.length / 2)])
+        : 180;
+
+      const collect = (threshold) => {
+        const list = [];
+        for (const [pair, stat] of Object.entries(bigrams)) {
+          const sep = pair.indexOf('>');
+          if (sep <= 0) continue;
+          const from = pair.slice(0, sep);
+          const to = pair.slice(sep + 1);
+          const scored = scoreKey(stat, medianLatency);
+          if (scored.attempts >= threshold) {
+            list.push({
+              pair,
+              from,
+              to,
+              attempts: scored.attempts,
+              hits: scored.hits,
+              misses: scored.misses,
+              accuracy: scored.accuracy,
+              errorRate: scored.errorRate,
+              avgLatencyMs: scored.avgLatencyMs,
+              score: scored.rankScore,
+            });
+          }
+        }
+        return list;
+      };
+
+      let candidates = collect(minAttempts);
+      if (candidates.length < 2 && minAttempts > 1) {
+        candidates = collect(1);
+      }
+
+      candidates.sort((a, b) => (
+        b.score - a.score ||
+        (b.avgLatencyMs || 0) - (a.avgLatencyMs || 0) ||
+        b.errorRate - a.errorRate ||
+        b.attempts - a.attempts
+      ));
+
+      return candidates.slice(0, Math.max(1, limit));
+    }
+    return { MAX_TRACKED_LATENCY_MS, SHIFT_TO_BASE_KEY, normalizeKey, createEmptyKeyStat, mergeKeyEvents, recordKeyEvent, computeMedianLatency, scoreKey, getWeakestKeys, summarizeHeatmap, FINGER_ORDER, FINGER_LABELS, KEY_TO_FINGER, computeFingerStats, MAX_BIGRAM_LATENCY_MS, mergeBigramEvents, getWeakestBigrams };
   })();
 
   __modules['src/engine/storage.js'] = (function () {
-    const { mergeKeyEvents } = __modules['src/engine/heatmap.js'];
+    const { mergeBigramEvents, mergeKeyEvents } = __modules['src/engine/heatmap.js'];
     const STORAGE_KEY = 'typing-speed-arena:v1';
     const SCHEMA_VERSION = 1;
     const MAX_HISTORY_ITEMS = 250;
 
     const VALID_MODES = new Set(['timed', 'words', 'code', 'quotes', 'custom', 'weak-keys']);
     const VALID_THEMES = new Set(['dark', 'light']);
-    const VALID_SOUNDS = new Set(['off', 'subtle', 'tactile']);
+    const VALID_SOUNDS = new Set(['off', 'subtle', 'tactile', 'typewriter']);
+    const VALID_CARET_STYLES = new Set(['line', 'block', 'underline']);
+    const VALID_FONT_SCALES = new Set(['sm', 'md', 'lg']);
+    const VALID_PACE_MODES = new Set(['off', 'pb', '60', '80', '100', '120']);
 
     function formatLocalDateKey(date = new Date()) {
       const d = date instanceof Date ? date : new Date(date);
@@ -1428,6 +1856,12 @@
           lastMode: 'timed',
           lastSubOption: '30',
           customText: '',
+          punctuation: false,
+          numbers: false,
+          paceMode: 'off',
+          caretStyle: 'line',
+          fontScale: 'md',
+          showLiveWpm: true,
         },
         personalBests: {},
         history: [],
@@ -1438,15 +1872,24 @@
           activeDays: [],
         },
         heatmap: {},
+        bigrams: {},
       };
     }
 
-    function getModeKey(mode, subOption = '') {
+    function getModeKey(mode, subOption = '', modifiers = null) {
       if (mode === 'custom' || mode === 'weak-keys') {
         return mode;
       }
       const cleanSub = String(subOption || '').trim();
-      return cleanSub ? `${mode}:${cleanSub}` : mode;
+      let base = cleanSub ? `${mode}:${cleanSub}` : mode;
+
+      if ((mode === 'timed' || mode === 'words') && modifiers && typeof modifiers === 'object') {
+        const modTag = `${modifiers.punctuation ? 'p' : ''}${modifiers.numbers ? 'n' : ''}`;
+        if (modTag) {
+          base = `${base}:${modTag}`;
+        }
+      }
+      return base;
     }
 
     function normalizeActiveDays(days) {
@@ -1532,7 +1975,6 @@
         };
       }
 
-      // Out-of-order past date: recompute cleanly from activeDays
       return computeStreakFromActiveDays(activeDays);
     }
 
@@ -1558,7 +2000,14 @@
       const baseState = state || createDefaultState();
       const timestamp = now instanceof Date ? now : new Date(now);
       const dateKey = formatLocalDateKey(timestamp);
-      const modeKey = getModeKey(runPayload.mode, runPayload.subOption);
+      const modifiers = runPayload.modifiers && typeof runPayload.modifiers === 'object'
+        ? {
+            punctuation: Boolean(runPayload.modifiers.punctuation),
+            numbers: Boolean(runPayload.modifiers.numbers),
+          }
+        : { punctuation: false, numbers: false };
+
+      const modeKey = getModeKey(runPayload.mode, runPayload.subOption, modifiers);
 
       const runRecord = {
         id: runPayload.id || `run-${timestamp.getTime()}-${Math.floor(Math.random() * 100000)}`,
@@ -1566,6 +2015,7 @@
         mode: runPayload.mode,
         subOption: String(runPayload.subOption || ''),
         modeKey,
+        modifiers,
         wpm: Number(runPayload.wpm) || 0,
         rawWpm: Number(runPayload.rawWpm) || 0,
         accuracy: Number(runPayload.accuracy) || 0,
@@ -1599,6 +2049,7 @@
       const nextHistory = [runRecord, ...(baseState.history || [])].slice(0, MAX_HISTORY_ITEMS);
       const nextStreak = updateStreak(baseState.streak, dateKey);
       const nextHeatmap = mergeKeyEvents(baseState.heatmap, keyEvents);
+      const nextBigrams = mergeBigramEvents(baseState.bigrams, keyEvents);
 
       return {
         state: {
@@ -1608,6 +2059,7 @@
           history: nextHistory,
           streak: nextStreak,
           heatmap: nextHeatmap,
+          bigrams: nextBigrams,
         },
         isNewPersonalBest,
         previousBestWpm: prevBest ? prevBest.wpm : null,
@@ -1640,6 +2092,12 @@
         lastMode: VALID_MODES.has(s.lastMode) ? s.lastMode : defaults.settings.lastMode,
         lastSubOption: typeof s.lastSubOption === 'string' ? s.lastSubOption : defaults.settings.lastSubOption,
         customText: typeof s.customText === 'string' ? s.customText : '',
+        punctuation: typeof s.punctuation === 'boolean' ? s.punctuation : false,
+        numbers: typeof s.numbers === 'boolean' ? s.numbers : false,
+        paceMode: VALID_PACE_MODES.has(String(s.paceMode)) ? String(s.paceMode) : defaults.settings.paceMode,
+        caretStyle: VALID_CARET_STYLES.has(s.caretStyle) ? s.caretStyle : defaults.settings.caretStyle,
+        fontScale: VALID_FONT_SCALES.has(s.fontScale) ? s.fontScale : defaults.settings.fontScale,
+        showLiveWpm: typeof s.showLiveWpm === 'boolean' ? s.showLiveWpm : defaults.settings.showLiveWpm,
       };
 
       if (raw.personalBests !== undefined && (typeof raw.personalBests !== 'object' || Array.isArray(raw.personalBests) || raw.personalBests === null)) {
@@ -1664,12 +2122,17 @@
         if (!item || typeof item !== 'object') throw new Error(`Invalid history entry at index ${idx}.`);
         const mode = VALID_MODES.has(item.mode) ? item.mode : 'timed';
         const subOption = typeof item.subOption === 'string' ? item.subOption : '';
+        const modifiers = item.modifiers && typeof item.modifiers === 'object'
+          ? { punctuation: Boolean(item.modifiers.punctuation), numbers: Boolean(item.modifiers.numbers) }
+          : { punctuation: false, numbers: false };
+
         return {
           id: typeof item.id === 'string' && item.id ? item.id : `imported-${idx}-${Date.now()}`,
           timestamp: typeof item.timestamp === 'string' ? item.timestamp : new Date().toISOString(),
           mode,
           subOption,
-          modeKey: typeof item.modeKey === 'string' ? item.modeKey : getModeKey(mode, subOption),
+          modeKey: typeof item.modeKey === 'string' ? item.modeKey : getModeKey(mode, subOption, modifiers),
+          modifiers,
           wpm: assertFiniteNonNegative(item.wpm, `history[${idx}].wpm`),
           rawWpm: item.rawWpm !== undefined ? assertFiniteNonNegative(item.rawWpm, `history[${idx}].rawWpm`) : item.wpm,
           accuracy: assertFiniteNonNegative(item.accuracy, `history[${idx}].accuracy`),
@@ -1707,6 +2170,20 @@
         };
       }
 
+      if (raw.bigrams !== undefined && (typeof raw.bigrams !== 'object' || Array.isArray(raw.bigrams) || raw.bigrams === null)) {
+        throw new Error('Invalid bigrams section in backup.');
+      }
+      const bigrams = {};
+      for (const [pair, stat] of Object.entries(raw.bigrams || {})) {
+        if (!stat || typeof stat !== 'object') throw new Error(`Invalid bigram entry for ${pair}.`);
+        bigrams[pair] = {
+          hits: Math.floor(assertFiniteNonNegative(stat.hits ?? 0, `bigrams.${pair}.hits`)),
+          misses: Math.floor(assertFiniteNonNegative(stat.misses ?? 0, `bigrams.${pair}.misses`)),
+          totalLatencyMs: Math.round(assertFiniteNonNegative(stat.totalLatencyMs ?? 0, `bigrams.${pair}.totalLatencyMs`)),
+          latencySamples: Math.floor(assertFiniteNonNegative(stat.latencySamples ?? 0, `bigrams.${pair}.latencySamples`)),
+        };
+      }
+
       const rawStreak = raw.streak && typeof raw.streak === 'object' ? raw.streak : {};
       const activeDays = normalizeActiveDays(rawStreak.activeDays);
       const lastPracticeDate = parseDateKeyUtcMs(rawStreak.lastPracticeDate) !== null
@@ -1727,6 +2204,7 @@
           activeDays,
         },
         heatmap,
+        bigrams,
       };
     }
 
@@ -1780,6 +2258,19 @@
         };
       }
 
+      const bigrams = {};
+      const allPairs = new Set([...Object.keys(existing.bigrams || {}), ...Object.keys(incoming.bigrams || {})]);
+      for (const pair of allPairs) {
+        const a = existing.bigrams?.[pair];
+        const b = incoming.bigrams?.[pair];
+        bigrams[pair] = {
+          hits: (a?.hits || 0) + (b?.hits || 0),
+          misses: (a?.misses || 0) + (b?.misses || 0),
+          totalLatencyMs: (a?.totalLatencyMs || 0) + (b?.totalLatencyMs || 0),
+          latencySamples: (a?.latencySamples || 0) + (b?.latencySamples || 0),
+        };
+      }
+
       const mergedDays = normalizeActiveDays([
         ...(existing.streak?.activeDays || []),
         ...(incoming.streak?.activeDays || []),
@@ -1801,6 +2292,7 @@
           longest,
         },
         heatmap,
+        bigrams,
       };
     }
 
@@ -1844,7 +2336,7 @@
         return false;
       }
     }
-    return { STORAGE_KEY, SCHEMA_VERSION, MAX_HISTORY_ITEMS, formatLocalDateKey, daysBetweenDateKeys, createDefaultState, getModeKey, updateStreak, getDisplayStreak, recordCompletedRun, validateAndNormalizeState, exportStateToJson, importStateFromJson, loadState, saveState };
+    return { STORAGE_KEY, SCHEMA_VERSION, MAX_HISTORY_ITEMS, VALID_CARET_STYLES, VALID_FONT_SCALES, VALID_PACE_MODES, formatLocalDateKey, daysBetweenDateKeys, createDefaultState, getModeKey, updateStreak, getDisplayStreak, recordCompletedRun, validateAndNormalizeState, exportStateToJson, importStateFromJson, loadState, saveState };
   })();
 
   __modules['src/engine/typing-engine.js'] = (function () {
@@ -2358,7 +2850,7 @@
   })();
 
   __modules['src/audio/sound.js'] = (function () {
-    const SOUND_PROFILES = ['off', 'subtle', 'tactile'];
+    const SOUND_PROFILES = ['off', 'subtle', 'tactile', 'typewriter'];
 
     function createSoundEngine(initialProfile = 'off') {
       let profile = SOUND_PROFILES.includes(initialProfile) ? initialProfile : 'off';
@@ -2430,6 +2922,59 @@
             return;
           }
 
+          if (profile === 'typewriter') {
+            // Crisp striker snap
+            const snapSrc = audio.createBufferSource();
+            snapSrc.buffer = noiseBuffer;
+            const snapFilter = audio.createBiquadFilter();
+            snapFilter.type = 'highpass';
+            snapFilter.frequency.value = isCorrect ? (isSpace ? 1350 : 2800 * (1 + jitter)) : 650;
+
+            const snapGain = audio.createGain();
+            snapGain.gain.setValueAtTime(0.0001, now);
+            snapGain.gain.linearRampToValueAtTime(isCorrect ? 0.085 : 0.07, now + 0.0012);
+            snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+
+            snapSrc.connect(snapFilter);
+            snapFilter.connect(snapGain);
+            snapGain.connect(audio.destination);
+            snapSrc.start(now);
+            snapSrc.stop(now + 0.028);
+
+            // Mechanical carriage bar body
+            const strikeOsc = audio.createOscillator();
+            const strikeGain = audio.createGain();
+            strikeOsc.type = 'sine';
+            const strikeFreq = isSpace ? 115 : isCorrect ? 235 * (1 + jitter) : 95;
+            strikeOsc.frequency.setValueAtTime(strikeFreq, now);
+            strikeOsc.frequency.exponentialRampToValueAtTime(52, now + 0.028);
+
+            strikeGain.gain.setValueAtTime(0.0001, now);
+            strikeGain.gain.linearRampToValueAtTime(0.075, now + 0.002);
+            strikeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+            strikeOsc.connect(strikeGain);
+            strikeGain.connect(audio.destination);
+            strikeOsc.start(now);
+            strikeOsc.stop(now + 0.035);
+
+            // Carriage return bell ping on Enter
+            if (isEnter && isCorrect) {
+              const bellOsc = audio.createOscillator();
+              const bellGain = audio.createGain();
+              bellOsc.type = 'sine';
+              bellOsc.frequency.setValueAtTime(1760, now);
+              bellGain.gain.setValueAtTime(0.0001, now);
+              bellGain.gain.linearRampToValueAtTime(0.032, now + 0.005);
+              bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+              bellOsc.connect(bellGain);
+              bellGain.connect(audio.destination);
+              bellOsc.start(now);
+              bellOsc.stop(now + 0.25);
+            }
+            return;
+          }
+
           // Tactile profile: warm mechanical thock + crisp top switch click
           const bodyOsc = audio.createOscillator();
           const bodyGain = audio.createGain();
@@ -2484,7 +3029,7 @@
         if (!audio) return;
 
         const now = audio.currentTime;
-        const notes = [523.25, 659.25];
+        const notes = profile === 'typewriter' ? [1318.5, 1760] : [523.25, 659.25];
         notes.forEach((freq, idx) => {
           try {
             const osc = audio.createOscillator();
@@ -2493,12 +3038,12 @@
             osc.type = 'sine';
             osc.frequency.setValueAtTime(freq, t);
             gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.linearRampToValueAtTime(0.045, t + 0.012);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+            gain.gain.linearRampToValueAtTime(profile === 'typewriter' ? 0.036 : 0.045, t + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
             osc.connect(gain);
             gain.connect(audio.destination);
             osc.start(t);
-            osc.stop(t + 0.24);
+            osc.stop(t + 0.26);
           } catch {
             // Ignore
           }
@@ -2516,6 +3061,7 @@
   })();
 
   __modules['src/ui/chart.js'] = (function () {
+    const { computeMovingAverage } = __modules['src/engine/metrics.js'];
     const SVG_NS = 'http://www.w3.org/2000/svg';
 
     function createSvgEl(tag, attrs = {}) {
@@ -2785,7 +3331,225 @@
       container.appendChild(svg);
       container.appendChild(tooltip);
     }
-    return { renderWpmChart };
+
+    function renderHistoryTrendChart(container, runs = []) {
+      if (!container) return;
+      container.innerHTML = '';
+
+      const chrono = Array.isArray(runs) ? runs.slice(0, 30).reverse() : [];
+      if (chrono.length < 2) {
+        const note = document.createElement('p');
+        note.className = 'empty-note';
+        note.textContent = 'Complete at least 2 runs to view your speed trend.';
+        container.appendChild(note);
+        return;
+      }
+
+      const wpms = chrono.map((r) => Math.round(r.wpm || 0));
+      const avgWpms = computeMovingAverage(wpms, 5);
+
+      const width = 720;
+      const height = 190;
+      const pad = { top: 18, right: 20, bottom: 28, left: 46 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      const maxWpm = Math.max(40, ...wpms, ...avgWpms);
+      const yStep = maxWpm <= 60 ? 20 : maxWpm <= 140 ? 30 : 40;
+      const yMax = Math.ceil((maxWpm * 1.12) / yStep) * yStep;
+
+      const mapX = (idx) => pad.left + (idx / (chrono.length - 1)) * plotW;
+      const mapY = (val) => {
+        const clamped = Math.max(0, Math.min(yMax, val));
+        return pad.top + plotH - (clamped / yMax) * plotH;
+      };
+
+      const svg = createSvgEl('svg', {
+        class: 'wpm-chart-svg',
+        viewBox: `0 0 ${width} ${height}`,
+        role: 'img',
+        'aria-label': 'Session speed trend over recent runs',
+      });
+
+      const defs = createSvgEl('defs');
+      const grad = createSvgEl('linearGradient', {
+        id: 'trend-area-grad',
+        x1: '0',
+        y1: '0',
+        x2: '0',
+        y2: '1',
+      });
+      grad.appendChild(createSvgEl('stop', { offset: '0%', 'stop-color': 'var(--accent)', 'stop-opacity': '0.20' }));
+      grad.appendChild(createSvgEl('stop', { offset: '100%', 'stop-color': 'var(--accent)', 'stop-opacity': '0.01' }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
+
+      // Horizontal grid lines
+      const gridTicks = 3;
+      for (let i = 0; i <= gridTicks; i++) {
+        const val = Math.round((yMax / gridTicks) * i);
+        const y = mapY(val);
+        svg.appendChild(createSvgEl('line', {
+          x1: pad.left,
+          y1: y.toFixed(1),
+          x2: width - pad.right,
+          y2: y.toFixed(1),
+          class: i === 0 ? 'chart-baseline' : 'chart-grid-line',
+        }));
+        const label = createSvgEl('text', {
+          x: pad.left - 10,
+          y: (y + 4).toFixed(1),
+          'text-anchor': 'end',
+          class: 'chart-axis-label',
+        });
+        label.textContent = String(val);
+        svg.appendChild(label);
+      }
+
+      // X axis run markers
+      const maxXLabels = Math.min(6, chrono.length);
+      const stepIdx = Math.max(1, Math.floor((chrono.length - 1) / (maxXLabels - 1)));
+      for (let i = 0; i < chrono.length; i += stepIdx) {
+        const label = createSvgEl('text', {
+          x: mapX(i).toFixed(1),
+          y: height - 8,
+          'text-anchor': 'middle',
+          class: 'chart-axis-label',
+        });
+        label.textContent = `#${i + 1}`;
+        svg.appendChild(label);
+      }
+
+      const wpmPts = wpms.map((val, idx) => ({ x: mapX(idx), y: mapY(val) }));
+      const avgPts = avgWpms.map((val, idx) => ({ x: mapX(idx), y: mapY(val) }));
+
+      const lineD = buildSmoothPath(wpmPts);
+      const areaD = `${lineD} L ${wpmPts[wpmPts.length - 1].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} L ${wpmPts[0].x.toFixed(1)} ${(pad.top + plotH).toFixed(1)} Z`;
+      svg.appendChild(createSvgEl('path', { d: areaD, fill: 'url(#trend-area-grad)' }));
+
+      // Moving average curve
+      svg.appendChild(createSvgEl('path', {
+        d: buildSmoothPath(avgPts),
+        class: 'chart-line-avg',
+      }));
+
+      // Main WPM line & dots
+      svg.appendChild(createSvgEl('path', {
+        d: lineD,
+        class: 'chart-line-wpm',
+      }));
+
+      for (const pt of wpmPts) {
+        svg.appendChild(createSvgEl('circle', {
+          cx: pt.x.toFixed(1),
+          cy: pt.y.toFixed(1),
+          r: 3,
+          class: 'chart-dot-wpm',
+        }));
+      }
+
+      const crosshair = createSvgEl('line', {
+        x1: 0,
+        y1: pad.top,
+        x2: 0,
+        y2: pad.top + plotH,
+        class: 'chart-crosshair',
+        style: 'display:none',
+      });
+      const activeDot = createSvgEl('circle', {
+        cx: 0,
+        cy: 0,
+        r: 5,
+        class: 'chart-dot-wpm',
+        style: 'display:none',
+      });
+      svg.appendChild(crosshair);
+      svg.appendChild(activeDot);
+
+      const tooltip = document.createElement('div');
+      tooltip.className = 'chart-tooltip hidden';
+
+      const overlay = createSvgEl('rect', {
+        x: pad.left,
+        y: pad.top,
+        width: plotW,
+        height: plotH,
+        fill: 'transparent',
+        style: 'cursor: crosshair',
+      });
+      svg.appendChild(overlay);
+
+      const showAtClientX = (clientX) => {
+        const rect = svg.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const svgX = ((clientX - rect.left) / rect.width) * width;
+        let nearestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < wpmPts.length; i++) {
+          const dist = Math.abs(wpmPts[i].x - svgX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearestIdx = i;
+          }
+        }
+
+        const run = chrono[nearestIdx];
+        const coords = wpmPts[nearestIdx];
+        const avg = avgWpms[nearestIdx];
+
+        crosshair.setAttribute('x1', coords.x.toFixed(1));
+        crosshair.setAttribute('x2', coords.x.toFixed(1));
+        crosshair.style.display = '';
+        activeDot.setAttribute('cx', coords.x.toFixed(1));
+        activeDot.setAttribute('cy', coords.y.toFixed(1));
+        activeDot.style.display = '';
+
+        const shortDate = new Date(run.timestamp).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+        });
+
+        tooltip.innerHTML = '';
+        const head = document.createElement('div');
+        head.className = 'chart-tt-sec';
+        head.textContent = `Run #${nearestIdx + 1} · ${shortDate}`;
+
+        const rows = [
+          ['WPM', String(Math.round(run.wpm || 0))],
+          ['Avg (5)', String(avg)],
+          ['Accuracy', `${(run.accuracy ?? 100).toFixed(1)}%`],
+        ];
+        tooltip.appendChild(head);
+        for (const [k, v] of rows) {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'chart-tt-row';
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = k;
+          const valStrong = document.createElement('strong');
+          valStrong.textContent = v;
+          rowEl.append(labelSpan, valStrong);
+          tooltip.appendChild(rowEl);
+        }
+
+        tooltip.classList.remove('hidden');
+        const pctX = (coords.x / width) * 100;
+        tooltip.style.left = `${Math.min(84, Math.max(16, pctX))}%`;
+      };
+
+      overlay.addEventListener('mousemove', (e) => showAtClientX(e.clientX));
+      overlay.addEventListener('touchmove', (e) => {
+        if (e.touches[0]) showAtClientX(e.touches[0].clientX);
+      }, { passive: true });
+      overlay.addEventListener('mouseleave', () => {
+        crosshair.style.display = 'none';
+        activeDot.style.display = 'none';
+        tooltip.classList.add('hidden');
+      });
+
+      container.appendChild(svg);
+      container.appendChild(tooltip);
+    }
+    return { renderWpmChart, renderHistoryTrendChart };
   })();
 
   __modules['src/ui/keyboard.js'] = (function () {
@@ -3009,14 +3773,15 @@
   })();
 
   __modules['src/main.js'] = (function () {
-    const { generateWordList, generateWeakKeyDrill } = __modules['src/content/words.js'];
-    const { CODE_LANGUAGES, getNextSnippet } = __modules['src/content/snippets.js'];
+    const { decorateWordsWithModifiers, generateWeakKeyDrill, generateWordList } = __modules['src/content/words.js'];
+    const { CODE_LANGUAGES, getNextSnippet, tokenizeCode } = __modules['src/content/snippets.js'];
     const { getQuote, normalizeCustomText } = __modules['src/content/quotes.js'];
-    const { getWeakestKeys, mergeKeyEvents, scoreKey, summarizeHeatmap } = __modules['src/engine/heatmap.js'];
-    const { exportStateToJson, formatLocalDateKey, getDisplayStreak, getModeKey, importStateFromJson, loadState, recordCompletedRun, saveState, createDefaultState } = __modules['src/engine/storage.js'];
+    const { computeFingerStats, getWeakestBigrams, getWeakestKeys, mergeKeyEvents, scoreKey, summarizeHeatmap } = __modules['src/engine/heatmap.js'];
+    const { calculatePaceCharOffset } = __modules['src/engine/metrics.js'];
+    const { createDefaultState, exportStateToJson, formatLocalDateKey, getDisplayStreak, getModeKey, importStateFromJson, loadState, recordCompletedRun, saveState } = __modules['src/engine/storage.js'];
     const { createTypingEngine } = __modules['src/engine/typing-engine.js'];
     const { createSoundEngine, SOUND_PROFILES } = __modules['src/audio/sound.js'];
-    const { renderWpmChart } = __modules['src/ui/chart.js'];
+    const { renderHistoryTrendChart, renderWpmChart } = __modules['src/ui/chart.js'];
     const { renderKeyboardHeatmap } = __modules['src/ui/keyboard.js'];
     const MODE_SUBOPTIONS = {
       timed: [
@@ -3044,9 +3809,7 @@
     };
 
     const THEME_ICONS = {
-      // Shown on button while in dark mode -> switches to Light (sun)
       dark: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
-      // Shown on button while in light mode -> switches to Dark (moon)
       light: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z"/></svg>',
     };
 
@@ -3054,6 +3817,14 @@
       off: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2H5.5L9 3.3v9.4L5.5 9.8H3V6.2Z"/><path d="M11.5 6l3 4M14.5 6l-3 4"/></svg>',
       subtle: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2H5.5L9 3.3v9.4L5.5 9.8H3V6.2Z"/><path d="M11.5 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>',
       tactile: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5L8.5 3.3v9.4L5 9.8H2.5V6.2Z"/><path d="M11 5.6a3.4 3.4 0 0 1 0 4.8M13 3.8a6 6 0 0 1 0 8.4"/></svg>',
+      typewriter: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="11" height="7" rx="1.5"/><path d="M5 6V3.5h6V6M5.5 9.5h5M6.5 11.3h3"/></svg>',
+    };
+
+    const SOUND_LABELS = {
+      off: 'Off',
+      subtle: 'Subtle',
+      tactile: 'Tactile',
+      typewriter: 'Typewriter',
     };
 
     const DEFAULT_CUSTOM_TEXT =
@@ -3064,19 +3835,39 @@
       return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
     }
 
-    function formatModeLabel(mode, subOption) {
-      if (mode === 'timed') return `Timed ${subOption}s`;
-      if (mode === 'words') return `Words ${subOption}`;
-      if (mode === 'code') {
+    function formatModeLabel(mode, subOption, modifiers = null) {
+      let label = mode;
+      if (mode === 'timed') label = `Timed ${subOption}s`;
+      else if (mode === 'words') label = `Words ${subOption}`;
+      else if (mode === 'code') {
         const lang = CODE_LANGUAGES.find((l) => l.id === subOption);
-        return `Code · ${lang ? lang.label : subOption}`;
+        label = `Code · ${lang ? lang.label : subOption}`;
+      } else if (mode === 'quotes') {
+        label = subOption === 'custom' ? 'Custom Text' : `Quotes · ${subOption}`;
+      } else if (mode === 'custom') {
+        label = 'Custom Text';
+      } else if (mode === 'weak-keys') {
+        label = `Weak Keys · ${subOption}w`;
       }
-      if (mode === 'quotes') {
-        return subOption === 'custom' ? 'Custom Text' : `Quotes · ${subOption}`;
+
+      if ((mode === 'timed' || mode === 'words') && modifiers) {
+        const tags = [];
+        if (modifiers.punctuation) tags.push('P');
+        if (modifiers.numbers) tags.push('N');
+        if (tags.length > 0) label += ` [${tags.join('+')}]`;
       }
-      if (mode === 'custom') return 'Custom Text';
-      if (mode === 'weak-keys') return `Weak Keys · ${subOption}w`;
-      return mode;
+      return label;
+    }
+
+    function formatPbKeyLabel(modeKey) {
+      const parts = modeKey.split(':');
+      const m = parts[0];
+      const s = parts[1] || '';
+      const modStr = parts[2] || '';
+      const modifiers = modStr
+        ? { punctuation: modStr.includes('p'), numbers: modStr.includes('n') }
+        : null;
+      return formatModeLabel(m, s, modifiers);
     }
 
     function formatKeyDisplay(key) {
@@ -3105,7 +3896,7 @@
         activeSubOption = MODE_SUBOPTIONS[activeMode][0].id;
       }
 
-      let currentPrompt = null; // { mode, subOption, words, text, title, author, id, targetKeys }
+      let currentPrompt = null; // { mode, subOption, words, text, title, author, id, targetKeys, modifiers }
       let engine = null;
       let rafId = null;
       let tabArmed = false;
@@ -3116,8 +3907,10 @@
       let historyFilter = 'all';
       let resetHeatmapArmed = false;
       let resetAllArmed = false;
+      let activePaceWpm = 0;
+      let paceCharMetrics = [];
+      let lastSummaryText = '';
 
-      // DOM References
       const el = {
         body: document.body,
         html: document.documentElement,
@@ -3137,8 +3930,19 @@
         btnThemeIcon: document.getElementById('btn-theme-icon'),
         btnThemeLabel: document.getElementById('btn-theme-label'),
 
+        btnSettings: document.getElementById('btn-settings'),
+        settingsPopover: document.getElementById('settings-popover'),
+        prefPaceButtons: document.querySelectorAll('#pref-pace-group .seg-btn'),
+        prefCaretButtons: document.querySelectorAll('#pref-caret-group .seg-btn'),
+        prefScaleButtons: document.querySelectorAll('#pref-scale-group .seg-btn'),
+        prefLiveWpmButtons: document.querySelectorAll('#pref-live-wpm-group .seg-btn'),
+
         modeButtons: document.querySelectorAll('#mode-bar .seg-btn'),
         subBar: document.getElementById('sub-bar'),
+        modDivider: document.getElementById('mod-divider'),
+        modGroup: document.getElementById('mod-group'),
+        btnModPunct: document.getElementById('btn-mod-punct'),
+        btnModNumbers: document.getElementById('btn-mod-numbers'),
         btnAutoIndent: document.getElementById('btn-auto-indent'),
         contextStrip: document.getElementById('context-strip'),
         contextInfo: document.getElementById('context-info'),
@@ -3153,6 +3957,9 @@
 
         arenaStage: document.getElementById('arena-stage'),
         hudPrimary: document.getElementById('hud-primary'),
+        capsWarning: document.getElementById('caps-warning'),
+        hudWpmWrap: document.getElementById('hud-wpm-wrap'),
+        hudRawWrap: document.getElementById('hud-raw-wrap'),
         hudWpm: document.getElementById('hud-wpm'),
         hudRaw: document.getElementById('hud-raw'),
         hudAcc: document.getElementById('hud-acc'),
@@ -3163,6 +3970,7 @@
         typingInput: document.getElementById('typing-input'),
         typingSurface: document.getElementById('typing-surface'),
         typingTrack: document.getElementById('typing-track'),
+        paceCaret: document.getElementById('pace-caret'),
         typingCaret: document.getElementById('typing-caret'),
         typingWords: document.getElementById('typing-words'),
         focusOverlay: document.getElementById('focus-overlay'),
@@ -3173,6 +3981,7 @@
         resWpm: document.getElementById('res-wpm'),
         resAcc: document.getElementById('res-acc'),
         resPbBadge: document.getElementById('res-pb-badge'),
+        resDelta: document.getElementById('res-delta'),
         resRaw: document.getElementById('res-raw'),
         resConsistency: document.getElementById('res-consistency'),
         resChars: document.getElementById('res-chars'),
@@ -3183,6 +3992,7 @@
         btnNextTest: document.getElementById('btn-next-test'),
         btnRepeatTest: document.getElementById('btn-repeat-test'),
         btnDrillWeak: document.getElementById('btn-drill-weak'),
+        btnCopyResult: document.getElementById('btn-copy-result'),
 
         heatmapMetricButtons: document.querySelectorAll('#heatmap-metric-bar .seg-btn'),
         btnHeatmapDrill: document.getElementById('btn-heatmap-drill'),
@@ -3192,11 +4002,15 @@
         keyboardHeatmap: document.getElementById('keyboard-heatmap'),
         keyInspectorBody: document.getElementById('key-inspector-body'),
         weakKeysList: document.getElementById('weak-keys-list'),
+        handBalanceSummary: document.getElementById('hand-balance-summary'),
+        fingerStatsList: document.getElementById('finger-stats-list'),
+        bigramStatsList: document.getElementById('bigram-stats-list'),
 
         histStreakCurrent: document.getElementById('hist-streak-current'),
         histStreakLongest: document.getElementById('hist-streak-longest'),
         histTotalRuns: document.getElementById('hist-total-runs'),
         histActivityDots: document.getElementById('hist-activity-dots'),
+        historyTrendChart: document.getElementById('history-trend-chart'),
         pbGrid: document.getElementById('pb-grid'),
         historyFilterButtons: document.querySelectorAll('#history-filters .seg-btn'),
         historyTableBody: document.getElementById('history-table-body'),
@@ -3225,6 +4039,28 @@
         saveState(appState);
       }
 
+      function getActiveModifiers() {
+        if (activeMode !== 'timed' && activeMode !== 'words') {
+          return { punctuation: false, numbers: false };
+        }
+        return {
+          punctuation: Boolean(appState.settings.punctuation),
+          numbers: Boolean(appState.settings.numbers),
+        };
+      }
+
+      function resolveStoredModeInfo() {
+        const storedMode = activeMode === 'quotes' && activeSubOption === 'custom' ? 'custom' : activeMode;
+        const storedSub = storedMode === 'custom' ? 'custom' : activeSubOption;
+        const modifiers = getActiveModifiers();
+        return {
+          storedMode,
+          storedSub,
+          modifiers,
+          modeKey: getModeKey(storedMode, storedSub, modifiers),
+        };
+      }
+
       function applyTheme(theme) {
         const safeTheme = theme === 'light' ? 'light' : 'dark';
         el.html.setAttribute('data-theme', safeTheme);
@@ -3237,11 +4073,50 @@
 
       function applySoundLabel() {
         const p = sound.getProfile();
-        const label = p === 'off' ? 'Off' : p === 'subtle' ? 'Subtle' : 'Tactile';
+        const label = SOUND_LABELS[p] || 'Off';
         el.btnSoundLabel.textContent = `Sound: ${label}`;
         if (el.btnSoundIcon) {
           el.btnSoundIcon.innerHTML = SOUND_ICONS[p] || SOUND_ICONS.off;
         }
+      }
+
+      function applyPreferences() {
+        const { paceMode, caretStyle, fontScale, showLiveWpm } = appState.settings;
+        el.html.setAttribute('data-font-scale', fontScale || 'md');
+
+        el.typingCaret.classList.remove('style-line', 'style-block', 'style-underline');
+        el.typingCaret.classList.add(`style-${caretStyle || 'line'}`);
+
+        el.hudWpmWrap.classList.toggle('hidden', showLiveWpm === false);
+        el.hudRawWrap.classList.toggle('hidden', showLiveWpm === false);
+
+        el.prefPaceButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.pace === String(paceMode)));
+        el.prefCaretButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.caret === caretStyle));
+        el.prefScaleButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.scale === fontScale));
+        el.prefLiveWpmButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.livewpm === String(showLiveWpm !== false)));
+
+        resolvePaceWpm();
+        updatePaceCaret(engine && engine.status === 'running' ? engine.getLiveStats(performance.now()).elapsedMs : 0);
+      }
+
+      function resolvePaceWpm() {
+        const paceMode = appState.settings.paceMode || 'off';
+        if (paceMode === 'off') {
+          activePaceWpm = 0;
+        } else if (paceMode === 'pb') {
+          const { modeKey } = resolveStoredModeInfo();
+          const pb = appState.personalBests?.[modeKey];
+          activePaceWpm = pb && Number.isFinite(pb.wpm) && pb.wpm > 0 ? pb.wpm : 0;
+        } else {
+          activePaceWpm = Math.max(0, Number(paceMode) || 0);
+        }
+        el.paceCaret.classList.toggle('hidden', activePaceWpm <= 0 || !engine || engine.status === 'finished');
+      }
+
+      function toggleSettingsPopover(forceState = null) {
+        const willOpen = forceState !== null ? Boolean(forceState) : el.settingsPopover.classList.contains('hidden');
+        el.settingsPopover.classList.toggle('hidden', !willOpen);
+        el.btnSettings.setAttribute('aria-expanded', String(willOpen));
       }
 
       function updateHeaderStreak() {
@@ -3251,9 +4126,7 @@
       }
 
       function updateHudPb() {
-        const storedMode = activeMode === 'quotes' && activeSubOption === 'custom' ? 'custom' : activeMode;
-        const storedSub = storedMode === 'custom' ? 'custom' : activeSubOption;
-        const modeKey = getModeKey(storedMode, storedSub);
+        const { modeKey } = resolveStoredModeInfo();
         const pb = appState.personalBests?.[modeKey];
         if (pb && Number.isFinite(pb.wpm)) {
           el.hudPb.textContent = String(Math.round(pb.wpm));
@@ -3261,6 +4134,7 @@
         } else {
           el.hudPbWrap.classList.add('hidden');
         }
+        resolvePaceWpm();
       }
 
       function setFocusDimming(active) {
@@ -3292,17 +4166,24 @@
         }, 1500);
       }
 
+      function updateCapsWarning(e) {
+        if (!e || typeof e.getModifierState !== 'function') return;
+        const isOn = Boolean(e.getModifierState('CapsLock'));
+        el.capsWarning.classList.toggle('hidden', !isOn);
+      }
+
       function buildPrompt(mode, subOption, excludeId = null) {
+        const modifiers = getActiveModifiers();
         if (mode === 'timed') {
           const duration = Number(subOption) || 30;
           const initialCount = Math.max(70, Math.round(duration * 2.5));
-          const words = generateWordList(initialCount);
-          return { mode, subOption, words, text: words.join(' '), id: null };
+          const words = decorateWordsWithModifiers(generateWordList(initialCount), modifiers);
+          return { mode, subOption, words, text: words.join(' '), modifiers, id: null };
         }
         if (mode === 'words') {
           const count = Number(subOption) || 25;
-          const words = generateWordList(count);
-          return { mode, subOption, words, text: words.join(' '), id: null };
+          const words = decorateWordsWithModifiers(generateWordList(count), modifiers);
+          return { mode, subOption, words, text: words.join(' '), modifiers, id: null };
         }
         if (mode === 'code') {
           const snippet = getNextSnippet(subOption, excludeId);
@@ -3312,6 +4193,7 @@
             words: [],
             text: snippet.code,
             title: snippet.title,
+            modifiers: { punctuation: false, numbers: false },
             id: snippet.id,
           };
         }
@@ -3324,6 +4206,7 @@
               subOption: 'custom',
               words: text.split(/\s+/).filter(Boolean),
               text,
+              modifiers: { punctuation: false, numbers: false },
               id: null,
             };
           }
@@ -3334,6 +4217,7 @@
             words: quote.text.split(/\s+/).filter(Boolean),
             text: quote.text,
             author: quote.author,
+            modifiers: { punctuation: false, numbers: false },
             id: quote.id,
           };
         }
@@ -3349,11 +4233,19 @@
             text: drill.text,
             targetKeys: drill.targetKeys,
             hasUserData: weakest.length > 0,
+            modifiers: { punctuation: false, numbers: false },
             id: null,
           };
         }
         const fallbackWords = generateWordList(30);
-        return { mode: 'timed', subOption: '30', words: fallbackWords, text: fallbackWords.join(' '), id: null };
+        return {
+          mode: 'timed',
+          subOption: '30',
+          words: fallbackWords,
+          text: fallbackWords.join(' '),
+          modifiers: { punctuation: false, numbers: false },
+          id: null,
+        };
       }
 
       function renderToolbar() {
@@ -3385,6 +4277,12 @@
           });
           el.subBar.appendChild(btn);
         }
+
+        const showModifiers = activeMode === 'timed' || activeMode === 'words';
+        el.modDivider.classList.toggle('hidden', !showModifiers);
+        el.modGroup.classList.toggle('hidden', !showModifiers);
+        el.btnModPunct.setAttribute('aria-pressed', String(Boolean(appState.settings.punctuation)));
+        el.btnModNumbers.setAttribute('aria-pressed', String(Boolean(appState.settings.numbers)));
 
         el.btnAutoIndent.classList.toggle('hidden', activeMode !== 'code');
         el.btnAutoIndent.setAttribute('aria-pressed', String(appState.settings.autoIndentCode));
@@ -3497,10 +4395,106 @@
         startNewSession();
       }
 
-      // DOM word/code rendering & fast updates
       let wordNodes = [];
       let codeCharNodes = [];
       let codeLineNodes = [];
+
+      function rebuildPaceMetrics() {
+        paceCharMetrics = [];
+        if (!engine || activeView !== 'arena' || el.arenaStage.classList.contains('hidden')) return;
+
+        const trackRect = el.typingTrack.getBoundingClientRect();
+        if (trackRect.width <= 0) return;
+
+        if (engine.isCodeMode) {
+          for (let i = 0; i < codeCharNodes.length; i++) {
+            const node = codeCharNodes[i];
+            const c = engine.codeChars[i];
+            if (!node || !c) continue;
+            // Skip leading indentation spaces if auto-indent skips them
+            if (appState.settings.autoIndentCode && c.expected === ' ' && i > 0) {
+              let isLeading = true;
+              for (let j = i - 1; j >= 0 && engine.codeChars[j].expected !== '\n'; j--) {
+                if (engine.codeChars[j].expected !== ' ') {
+                  isLeading = false;
+                  break;
+                }
+              }
+              if (isLeading && (i === 0 || engine.codeChars[i - 1].expected === '\n' || paceCharMetrics.length > 0)) {
+                if (engine.codeChars[i - 1]?.expected === '\n' || (i > 0 && engine.codeChars[i - 1]?.expected === ' ')) {
+                  continue;
+                }
+              }
+            }
+            const rect = node.getBoundingClientRect();
+            paceCharMetrics.push({
+              x: rect.left - trackRect.left,
+              y: rect.top - trackRect.top,
+              w: rect.width,
+              h: rect.height,
+            });
+          }
+          return;
+        }
+
+        for (let i = 0; i < wordNodes.length; i++) {
+          const wn = wordNodes[i];
+          if (!wn || wn.charEls.length === 0) continue;
+          let lastRect = null;
+          for (let c = 0; c < wn.charEls.length; c++) {
+            const rect = wn.charEls[c].getBoundingClientRect();
+            paceCharMetrics.push({
+              x: rect.left - trackRect.left,
+              y: rect.top - trackRect.top,
+              w: rect.width,
+              h: rect.height,
+            });
+            lastRect = rect;
+          }
+          if (lastRect && i < wordNodes.length - 1) {
+            paceCharMetrics.push({
+              x: lastRect.right - trackRect.left,
+              y: lastRect.top - trackRect.top,
+              w: Math.max(6, lastRect.width * 0.6),
+              h: lastRect.height,
+            });
+          }
+        }
+      }
+
+      function updatePaceCaret(elapsedMs) {
+        if (activePaceWpm <= 0 || paceCharMetrics.length === 0 || !engine || engine.status === 'finished') {
+          el.paceCaret.classList.add('hidden');
+          return;
+        }
+        el.paceCaret.classList.remove('hidden');
+
+        const charOffset = calculatePaceCharOffset(elapsedMs, activePaceWpm);
+        const total = paceCharMetrics.length;
+        let x = 0;
+        let y = 0;
+        let h = 24;
+
+        if (charOffset >= total) {
+          const last = paceCharMetrics[total - 1];
+          x = last.x + last.w;
+          y = last.y;
+          h = last.h;
+        } else {
+          const idx = Math.max(0, Math.floor(charOffset));
+          const frac = charOffset - idx;
+          const m = paceCharMetrics[idx];
+          x = m.x + m.w * frac;
+          y = m.y;
+          h = m.h;
+        }
+
+        if (h > 0) {
+          el.paceCaret.style.height = `${Math.round(h * 0.88)}px`;
+          const yCentered = y + Math.round(h * 0.06);
+          el.paceCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yCentered)}px, 0)`;
+        }
+      }
 
       function renderTypingPrompt() {
         el.typingWords.innerHTML = '';
@@ -3511,6 +4505,7 @@
 
         if (engine.isCodeMode) {
           el.typingSurface.classList.add('is-code-surface');
+          const tokens = tokenizeCode(currentPrompt.text, currentPrompt.subOption);
           let lineEl = document.createElement('div');
           lineEl.className = 'code-line';
 
@@ -3518,6 +4513,9 @@
             const c = engine.codeChars[i];
             const span = document.createElement('span');
             span.className = 'char';
+            if (tokens[i] && tokens[i] !== 'plain') {
+              span.dataset.tok = tokens[i];
+            }
             if (c.expected === '\n') {
               span.classList.add('char-newline');
               span.textContent = '\u21B5';
@@ -3542,6 +4540,8 @@
         }
 
         syncTypingVisuals({ instant: true });
+        rebuildPaceMetrics();
+        updatePaceCaret(0);
       }
 
       function appendWordElements(fromIndex) {
@@ -3566,6 +4566,7 @@
 
       function syncTypingVisuals({ instant = false } = {}) {
         if (!engine) return;
+        let widthMutated = false;
 
         if (engine.isCodeMode) {
           let activeLineIdx = 0;
@@ -3587,6 +4588,7 @@
         } else {
           if (wordNodes.length < engine.words.length) {
             appendWordElements(wordNodes.length);
+            widthMutated = true;
           }
           for (let i = 0; i < engine.words.length; i++) {
             const w = engine.words[i];
@@ -3607,12 +4609,14 @@
             while (wn.extraEls.length > w.extras.length) {
               const rem = wn.extraEls.pop();
               rem.remove();
+              widthMutated = true;
             }
             while (wn.extraEls.length < w.extras.length) {
               const extraSpan = document.createElement('span');
               extraSpan.className = 'char is-extra';
               wn.wordEl.appendChild(extraSpan);
               wn.extraEls.push(extraSpan);
+              widthMutated = true;
             }
             for (let e = 0; e < w.extras.length; e++) {
               wn.extraEls[e].textContent = w.extras[e];
@@ -3621,6 +4625,9 @@
         }
 
         positionCaret({ instant });
+        if (widthMutated && activePaceWpm > 0) {
+          rebuildPaceMetrics();
+        }
       }
 
       function positionCaret({ instant = false } = {}) {
@@ -3634,6 +4641,7 @@
         let x = 0;
         let y = 0;
         let height = 0;
+        let charWidth = 12;
         const trackRect = el.typingTrack.getBoundingClientRect();
 
         if (engine.isCodeMode) {
@@ -3644,6 +4652,7 @@
             x = (engine.codeCursor >= codeCharNodes.length ? rect.right : rect.left) - trackRect.left;
             y = rect.top - trackRect.top;
             height = rect.height;
+            charWidth = rect.width || 10;
           }
           el.typingTrack.style.transform = 'translate3d(0, 0, 0)';
         } else {
@@ -3665,14 +4674,29 @@
               x = (atRightEdge ? rect.right : rect.left) - trackRect.left;
               y = rect.top - trackRect.top;
               height = rect.height;
+              charWidth = rect.width || 12;
             }
           }
         }
 
         if (height > 0) {
-          el.typingCaret.style.height = `${Math.round(height * 0.88)}px`;
-          const yCentered = y + Math.round(height * 0.06);
-          el.typingCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yCentered)}px, 0)`;
+          const caretStyle = appState.settings.caretStyle || 'line';
+          if (caretStyle === 'block') {
+            el.typingCaret.style.width = `${Math.max(8, Math.round(charWidth))}px`;
+            el.typingCaret.style.height = `${Math.round(height * 0.92)}px`;
+            const yBlock = y + Math.round(height * 0.04);
+            el.typingCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yBlock)}px, 0)`;
+          } else if (caretStyle === 'underline') {
+            el.typingCaret.style.width = `${Math.max(8, Math.round(charWidth))}px`;
+            el.typingCaret.style.height = '2.5px';
+            const yUnder = y + Math.round(height * 0.88);
+            el.typingCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yUnder)}px, 0)`;
+          } else {
+            el.typingCaret.style.width = '2.5px';
+            el.typingCaret.style.height = `${Math.round(height * 0.88)}px`;
+            const yCentered = y + Math.round(height * 0.06);
+            el.typingCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yCentered)}px, 0)`;
+          }
 
           if (engine.isCodeMode) {
             const surfaceH = el.typingSurface.clientHeight;
@@ -3717,6 +4741,10 @@
         el.hudRaw.textContent = showWpm ? String(Math.round(stats.rawWpm)) : '0';
         el.hudAcc.textContent = `${stats.accuracy.toFixed(stats.accuracy === 100 ? 0 : 1)}%`;
         el.progressFill.style.width = `${(stats.progressRatio * 100).toFixed(1)}%`;
+
+        if (activePaceWpm > 0 && engine.status === 'running') {
+          updatePaceCaret(stats.elapsedMs);
+        }
       }
 
       function startFrameLoop() {
@@ -3745,14 +4773,14 @@
         sound.playComplete();
 
         const summary = engine.getSummary();
-        const storedMode = activeMode === 'quotes' && activeSubOption === 'custom' ? 'custom' : activeMode;
-        const storedSub = storedMode === 'custom' ? 'custom' : activeSubOption;
+        const { storedMode, storedSub, modifiers } = resolveStoredModeInfo();
 
-        const { state: nextState, isNewPersonalBest } = recordCompletedRun(
+        const { state: nextState, isNewPersonalBest, previousBestWpm } = recordCompletedRun(
           appState,
           {
             mode: storedMode,
             subOption: storedSub,
+            modifiers,
             wpm: summary.wpm,
             rawWpm: summary.rawWpm,
             accuracy: summary.accuracy,
@@ -3769,23 +4797,49 @@
         updateHeaderStreak();
         updateHudPb();
 
-        renderResults(summary, isNewPersonalBest, storedMode, storedSub);
+        renderResults(summary, isNewPersonalBest, previousBestWpm, storedMode, storedSub, modifiers);
       }
 
-      function renderResults(summary, isNewPersonalBest, storedMode, storedSub) {
+      function renderResults(summary, isNewPersonalBest, previousBestWpm, storedMode, storedSub, modifiers) {
         el.arenaStage.classList.add('hidden');
         el.resultsPanel.classList.remove('hidden');
 
-        el.resWpm.textContent = String(Math.round(summary.wpm));
+        const wpmRounded = Math.round(summary.wpm);
+        const rawRounded = Math.round(summary.rawWpm);
+        const modeLabel = formatModeLabel(storedMode, storedSub, modifiers);
+
+        el.resWpm.textContent = String(wpmRounded);
         el.resAcc.textContent = `${summary.accuracy.toFixed(1)}%`;
         el.resPbBadge.classList.toggle('hidden', !isNewPersonalBest);
-        el.resRaw.textContent = String(Math.round(summary.rawWpm));
+
+        el.resDelta.classList.remove('is-up', 'is-down');
+        if (previousBestWpm !== null && Number.isFinite(previousBestWpm)) {
+          const diff = wpmRounded - Math.round(previousBestWpm);
+          el.resDelta.classList.remove('hidden');
+          if (diff > 0) {
+            el.resDelta.textContent = `+${diff} vs PB`;
+            el.resDelta.classList.add('is-up');
+          } else if (diff < 0) {
+            el.resDelta.textContent = `${diff} vs PB`;
+            el.resDelta.classList.add('is-down');
+          } else {
+            el.resDelta.textContent = 'Matched PB';
+          }
+        } else {
+          el.resDelta.classList.add('hidden');
+        }
+
+        el.resRaw.textContent = String(rawRounded);
         el.resConsistency.textContent = `${summary.consistency.toFixed(1)}%`;
         el.resChars.textContent = `${summary.chars.correct} / ${summary.chars.incorrect} / ${summary.chars.extra} / ${summary.chars.missed}`;
-        el.resMode.textContent = `${formatModeLabel(storedMode, storedSub)} · ${formatDurationMs(summary.elapsedMs)}`;
+        el.resMode.textContent = `${modeLabel} · ${formatDurationMs(summary.elapsedMs)}`;
 
         const streakInfo = getDisplayStreak(appState.streak, formatLocalDateKey(new Date()));
         el.resStreak.textContent = `${streakInfo.current} day${streakInfo.current === 1 ? '' : 's'}`;
+
+        lastSummaryText =
+          `Typing Speed Arena · ${modeLabel} · ${wpmRounded} WPM (${rawRounded} Raw) · ` +
+          `${summary.accuracy.toFixed(1)}% Acc · ${summary.consistency.toFixed(1)}% Consistency`;
 
         renderWpmChart(el.resultsChart, summary.timeline);
 
@@ -3880,7 +4934,8 @@
         }
 
         if (engine.mode === 'timed' && engine.words.length - engine.wordIndex < 25) {
-          engine.appendWords(generateWordList(35));
+          const moreWords = decorateWordsWithModifiers(generateWordList(35), getActiveModifiers());
+          engine.appendWords(moreWords);
         }
 
         sound.playKey({
@@ -3936,6 +4991,8 @@
 
         renderKeyInspector(summary.medianLatencyMs);
         renderWeakKeysRank();
+        renderFingerAnalytics();
+        renderBigramAnalytics();
       }
 
       function renderKeyInspector(medianLatencyMs) {
@@ -4026,6 +5083,76 @@
         }
       }
 
+      function renderFingerAnalytics() {
+        el.fingerStatsList.innerHTML = '';
+        const { fingers, handBalance } = computeFingerStats(appState.heatmap);
+        const hasSamples = fingers.some((f) => f.attempts > 0);
+
+        if (!hasSamples) {
+          el.handBalanceSummary.textContent = '';
+          el.fingerStatsList.innerHTML = `<p class="empty-note">Complete a typing test to inspect per-finger speed and accuracy.</p>`;
+          return;
+        }
+
+        const leftLat = handBalance.leftAvgLatencyMs !== null ? `${handBalance.leftAvgLatencyMs}ms` : '-';
+        const rightLat = handBalance.rightAvgLatencyMs !== null ? `${handBalance.rightAvgLatencyMs}ms` : '-';
+        el.handBalanceSummary.textContent =
+          `L ${handBalance.leftAccuracy}% (${leftLat}) · R ${handBalance.rightAccuracy}% (${rightLat})`;
+
+        for (const f of fingers) {
+          if (f.attempts === 0) continue;
+          const row = document.createElement('div');
+          row.className = 'finger-row';
+
+          const nameEl = document.createElement('span');
+          nameEl.className = 'finger-label';
+          nameEl.textContent = f.label;
+
+          const track = document.createElement('div');
+          track.className = 'weak-bar-track';
+          const fill = document.createElement('div');
+          fill.className = 'finger-bar-fill';
+          if (f.accuracy < 90) fill.classList.add('is-weak');
+          else if (f.accuracy < 96) fill.classList.add('is-warn');
+          fill.style.width = `${Math.max(10, f.accuracy)}%`;
+          track.appendChild(fill);
+
+          const meta = document.createElement('span');
+          meta.className = 'weak-meta';
+          const latStr = f.avgLatencyMs !== null ? ` · ${f.avgLatencyMs}ms` : '';
+          meta.textContent = `${f.accuracy}%${latStr}`;
+
+          row.append(nameEl, track, meta);
+          el.fingerStatsList.appendChild(row);
+        }
+      }
+
+      function renderBigramAnalytics() {
+        el.bigramStatsList.innerHTML = '';
+        const weakest = getWeakestBigrams(appState.bigrams, { limit: 8, minAttempts: 2 });
+        if (weakest.length === 0) {
+          el.bigramStatsList.innerHTML = `<p class="empty-note">Complete a typing test to discover your slowest two-key transitions.</p>`;
+          return;
+        }
+
+        for (const item of weakest) {
+          const card = document.createElement('div');
+          card.className = 'bigram-item';
+
+          const pairEl = document.createElement('span');
+          pairEl.className = 'bigram-pair';
+          pairEl.textContent = `${formatKeyDisplay(item.from)} → ${formatKeyDisplay(item.to)}`;
+
+          const metaEl = document.createElement('span');
+          metaEl.className = 'bigram-meta';
+          const lat = item.avgLatencyMs !== null ? `${item.avgLatencyMs}ms` : '-';
+          metaEl.textContent = `${item.accuracy}% · ${lat}`;
+
+          card.append(pairEl, metaEl);
+          el.bigramStatsList.appendChild(card);
+        }
+      }
+
       // History View Rendering
       function renderHistoryView() {
         const todayKey = formatLocalDateKey(new Date());
@@ -4054,7 +5181,6 @@
           el.pbGrid.innerHTML = `<p class="empty-note">No personal bests recorded yet. Finish a test in Arena to set your first record.</p>`;
         } else {
           for (const [modeKey, pb] of pbEntries) {
-            const [m, s = ''] = modeKey.split(':');
             const card = document.createElement('div');
             card.className = 'pb-card';
             card.innerHTML = `
@@ -4062,7 +5188,7 @@
               <span class="pb-wpm"></span>
               <span class="pb-sub"></span>
             `;
-            card.querySelector('.pb-mode').textContent = formatModeLabel(m, s);
+            card.querySelector('.pb-mode').textContent = formatPbKeyLabel(modeKey);
             card.querySelector('.pb-wpm').textContent = `${Math.round(pb.wpm)} WPM`;
             card.querySelector('.pb-sub').textContent = `${pb.accuracy.toFixed(1)}% acc · ${Math.round(pb.rawWpm)} raw`;
             el.pbGrid.appendChild(card);
@@ -4074,13 +5200,15 @@
           btn.classList.toggle('is-active', btn.dataset.filter === historyFilter);
         });
 
-        // History table
+        // History table + trend chart
         el.historyTableBody.innerHTML = '';
         const filtered = appState.history.filter((run) => {
           if (historyFilter === 'all') return true;
           if (historyFilter === 'quotes') return run.mode === 'quotes' || run.mode === 'custom';
           return run.mode === historyFilter;
         });
+
+        renderHistoryTrendChart(el.historyTrendChart, filtered);
 
         if (filtered.length === 0) {
           const tr = document.createElement('tr');
@@ -4110,7 +5238,7 @@
             <td></td>
           `;
           const cells = tr.querySelectorAll('td');
-          cells[0].textContent = formatModeLabel(run.mode, run.subOption);
+          cells[0].textContent = formatModeLabel(run.mode, run.subOption, run.modifiers);
           cells[1].textContent = String(Math.round(run.wpm));
           cells[2].textContent = String(Math.round(run.rawWpm));
           cells[3].textContent = `${run.accuracy.toFixed(1)}%`;
@@ -4122,6 +5250,7 @@
 
       function switchView(nextView) {
         if (!el.views[nextView]) return;
+        toggleSettingsPopover(false);
         activeView = nextView;
         if (engine && engine.status === 'running') {
           cancelLoop();
@@ -4138,6 +5267,7 @@
         if (nextView === 'arena') {
           requestAnimationFrame(() => {
             positionCaret({ instant: true });
+            rebuildPaceMetrics();
             focusTypingInput();
           });
         } else if (nextView === 'heatmap') {
@@ -4177,6 +5307,56 @@
         if (activeView === 'arena') focusTypingInput();
       });
 
+      el.btnSettings.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSettingsPopover();
+      });
+
+      document.addEventListener('click', (e) => {
+        if (el.settingsPopover.classList.contains('hidden')) return;
+        if (el.settingsPopover.contains(e.target) || el.btnSettings.contains(e.target)) return;
+        toggleSettingsPopover(false);
+        if (activeView === 'arena') focusTypingInput();
+      });
+
+      el.prefPaceButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          appState.settings.paceMode = btn.dataset.pace;
+          persistState();
+          applyPreferences();
+        });
+      });
+
+      el.prefCaretButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          appState.settings.caretStyle = btn.dataset.caret;
+          persistState();
+          applyPreferences();
+          positionCaret({ instant: true });
+        });
+      });
+
+      el.prefScaleButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          appState.settings.fontScale = btn.dataset.scale;
+          persistState();
+          applyPreferences();
+          requestAnimationFrame(() => {
+            positionCaret({ instant: true });
+            rebuildPaceMetrics();
+            updatePaceCaret(engine && engine.status === 'running' ? engine.getLiveStats(performance.now()).elapsedMs : 0);
+          });
+        });
+      });
+
+      el.prefLiveWpmButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          appState.settings.showLiveWpm = btn.dataset.livewpm === 'true';
+          persistState();
+          applyPreferences();
+        });
+      });
+
       el.modeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextMode = btn.dataset.mode;
@@ -4188,6 +5368,18 @@
           persistState();
           startNewSession();
         });
+      });
+
+      el.btnModPunct.addEventListener('click', () => {
+        appState.settings.punctuation = !appState.settings.punctuation;
+        persistState();
+        startNewSession();
+      });
+
+      el.btnModNumbers.addEventListener('click', () => {
+        appState.settings.numbers = !appState.settings.numbers;
+        persistState();
+        startNewSession();
       });
 
       el.btnAutoIndent.addEventListener('click', () => {
@@ -4220,7 +5412,13 @@
       });
       el.typingInput.addEventListener('blur', () => {
         setFocusDimming(false);
-        if (activeView === 'arena' && engine && engine.status !== 'finished' && el.customPanel.classList.contains('hidden')) {
+        if (
+          activeView === 'arena' &&
+          engine &&
+          engine.status !== 'finished' &&
+          el.customPanel.classList.contains('hidden') &&
+          el.settingsPopover.classList.contains('hidden')
+        ) {
           el.focusOverlay.classList.remove('hidden');
         }
       });
@@ -4245,6 +5443,7 @@
       });
 
       el.typingInput.addEventListener('keydown', (e) => {
+        updateCapsWarning(e);
         if (activeView !== 'arena' || el.arenaStage.classList.contains('hidden')) return;
 
         if (e.key === 'Tab') {
@@ -4255,6 +5454,10 @@
 
         if (e.key === 'Escape') {
           e.preventDefault();
+          if (!el.settingsPopover.classList.contains('hidden')) {
+            toggleSettingsPopover(false);
+            return;
+          }
           el.typingInput.value = '';
           lastShortcutRestartAt = performance.now();
           startNewSession();
@@ -4282,6 +5485,8 @@
         }
       });
 
+      el.typingInput.addEventListener('keyup', updateCapsWarning);
+
       el.typingInput.addEventListener('input', () => {
         if (isComposing) return;
         const val = el.typingInput.value;
@@ -4302,8 +5507,17 @@
         }
       });
 
-      // Global Arena shortcuts (focus stage on printable keypress, Esc, Tab+Enter, Enter on results)
+      // Global Arena shortcuts
       document.addEventListener('keydown', (e) => {
+        updateCapsWarning(e);
+
+        if (e.key === 'Escape' && !el.settingsPopover.classList.contains('hidden')) {
+          e.preventDefault();
+          toggleSettingsPopover(false);
+          if (activeView === 'arena') focusTypingInput();
+          return;
+        }
+
         if (activeView !== 'arena') return;
         const targetTag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
         const inCustom = !el.customPanel.classList.contains('hidden') || (targetTag === 'textarea' && e.target !== el.typingInput);
@@ -4358,7 +5572,6 @@
         }
       });
 
-      // Mouse movement gently restores dimmed UI during typing
       let mouseRestoreTimer = null;
       document.addEventListener('mousemove', () => {
         if (!el.body.classList.contains('is-typing')) return;
@@ -4372,7 +5585,11 @@
       }, { passive: true });
 
       window.addEventListener('resize', () => {
-        requestAnimationFrame(() => positionCaret({ instant: true }));
+        requestAnimationFrame(() => {
+          positionCaret({ instant: true });
+          rebuildPaceMetrics();
+          updatePaceCaret(engine && engine.status === 'running' ? engine.getLiveStats(performance.now()).elapsedMs : 0);
+        });
       });
 
       el.btnRestart.addEventListener('click', () => startNewSession());
@@ -4385,6 +5602,27 @@
         appState.settings.lastSubOption = activeSubOption;
         persistState();
         startNewSession();
+      });
+
+      el.btnCopyResult.addEventListener('click', async () => {
+        if (!lastSummaryText) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastSummaryText);
+          } else {
+            const tmp = document.createElement('textarea');
+            tmp.value = lastSummaryText;
+            tmp.style.position = 'fixed';
+            tmp.style.opacity = '0';
+            document.body.appendChild(tmp);
+            tmp.select();
+            document.execCommand('copy');
+            tmp.remove();
+          }
+          showToast('Results copied to clipboard.');
+        } catch {
+          showToast('Clipboard copy failed.', true);
+        }
       });
 
       // Heatmap controls
@@ -4443,6 +5681,7 @@
           applyTheme(appState.settings.theme);
           sound.setProfile(appState.settings.sound);
           applySoundLabel();
+          applyPreferences();
           updateHeaderStreak();
           updateHudPb();
           renderHistoryView();
@@ -4465,9 +5704,11 @@
         resetHeatmapArmed = false;
         el.btnResetHeatmap.textContent = 'Reset Heatmap';
         appState.heatmap = {};
+        appState.bigrams = {};
         selectedHeatmapKey = null;
         persistState();
-        showToast('Per-key heatmap cleared.');
+        renderHeatmapView();
+        showToast('Per-key heatmap & transitions cleared.');
       });
 
       el.btnResetAll.addEventListener('click', () => {
@@ -4488,6 +5729,7 @@
         appState.settings.sound = currentSound;
         selectedHeatmapKey = null;
         persistState();
+        applyPreferences();
         updateHeaderStreak();
         updateHudPb();
         renderHistoryView();
@@ -4497,6 +5739,7 @@
       // Boot
       applyTheme(appState.settings.theme);
       applySoundLabel();
+      applyPreferences();
       updateHeaderStreak();
       startNewSession();
     }

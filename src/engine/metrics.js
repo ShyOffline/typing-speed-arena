@@ -85,3 +85,29 @@ export function computeRunSummary({
     timeline: Array.isArray(timeline) ? timeline.map((pt) => ({ ...pt })) : [],
   };
 }
+
+export function calculatePaceCharOffset(elapsedMs, paceWpm) {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(paceWpm)) return 0;
+  if (elapsedMs <= 0 || paceWpm <= 0) return 0;
+  return (elapsedMs / 60000) * (paceWpm * 5);
+}
+
+export function computeMovingAverage(values, windowSize = 5) {
+  if (!Array.isArray(values) || values.length === 0) return [];
+  const win = Math.max(1, Math.floor(windowSize));
+  const out = [];
+  for (let i = 0; i < values.length; i++) {
+    const start = Math.max(0, i - win + 1);
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j <= i; j++) {
+      if (typeof values[j] === 'number' && Number.isFinite(values[j])) {
+        sum += values[j];
+        count += 1;
+      }
+    }
+    out.push(count > 0 ? round1(sum / count) : 0);
+  }
+  return out;
+}
+

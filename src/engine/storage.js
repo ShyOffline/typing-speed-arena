@@ -1,4 +1,4 @@
-import { mergeKeyEvents } from './heatmap.js';
+import { mergeBigramEvents, mergeKeyEvents } from './heatmap.js';
 
 export const STORAGE_KEY = 'typing-speed-arena:v1';
 export const SCHEMA_VERSION = 1;
@@ -6,7 +6,10 @@ export const MAX_HISTORY_ITEMS = 250;
 
 const VALID_MODES = new Set(['timed', 'words', 'code', 'quotes', 'custom', 'weak-keys']);
 const VALID_THEMES = new Set(['dark', 'light']);
-const VALID_SOUNDS = new Set(['off', 'subtle', 'tactile']);
+const VALID_SOUNDS = new Set(['off', 'subtle', 'tactile', 'typewriter']);
+export const VALID_CARET_STYLES = new Set(['line', 'block', 'underline']);
+export const VALID_FONT_SCALES = new Set(['sm', 'md', 'lg']);
+export const VALID_PACE_MODES = new Set(['off', 'pb', '60', '80', '100', '120']);
 
 export function formatLocalDateKey(date = new Date()) {
   const d = date instanceof Date ? date : new Date(date);
@@ -49,6 +52,12 @@ export function createDefaultState(preferredTheme = 'dark') {
       lastMode: 'timed',
       lastSubOption: '30',
       customText: '',
+      punctuation: false,
+      numbers: false,
+      paceMode: 'off',
+      caretStyle: 'line',
+      fontScale: 'md',
+      showLiveWpm: true,
     },
     personalBests: {},
     history: [],
@@ -59,15 +68,24 @@ export function createDefaultState(preferredTheme = 'dark') {
       activeDays: [],
     },
     heatmap: {},
+    bigrams: {},
   };
 }
 
-export function getModeKey(mode, subOption = '') {
+export function getModeKey(mode, subOption = '', modifiers = null) {
   if (mode === 'custom' || mode === 'weak-keys') {
     return mode;
   }
   const cleanSub = String(subOption || '').trim();
-  return cleanSub ? `${mode}:${cleanSub}` : mode;
+  let base = cleanSub ? `${mode}:${cleanSub}` : mode;
+
+  if ((mode === 'timed' || mode === 'words') && modifiers && typeof modifiers === 'object') {
+    const modTag = `${modifiers.punctuation ? 'p' : ''}${modifiers.numbers ? 'n' : ''}`;
+    if (modTag) {
+      base = `${base}:${modTag}`;
+    }
+  }
+  return base;
 }
 
 function normalizeActiveDays(days) {
@@ -153,7 +171,6 @@ export function updateStreak(streak, dateKey) {
     };
   }
 
-  // Out-of-order past date: recompute cleanly from activeDays
   return computeStreakFromActiveDays(activeDays);
 }
 
@@ -179,7 +196,14 @@ export function recordCompletedRun(state, runPayload, keyEvents = [], now = new 
   const baseState = state || createDefaultState();
   const timestamp = now instanceof Date ? now : new Date(now);
   const dateKey = formatLocalDateKey(timestamp);
-  const modeKey = getModeKey(runPayload.mode, runPayload.subOption);
+  const modifiers = runPayload.modifiers && typeof runPayload.modifiers === 'object'
+    ? {
+        punctuation: Boolean(runPayload.modifiers.punctuation),
+        numbers: Boolean(runPayload.modifiers.numbers),
+      }
+    : { punctuation: false, numbers: false };
+
+  const modeKey = getModeKey(runPayload.mode, runPayload.subOption, modifiers);
 
   const runRecord = {
     id: runPayload.id || `run-${timestamp.getTime()}-${Math.floor(Math.random() * 100000)}`,
@@ -187,6 +211,7 @@ export function recordCompletedRun(state, runPayload, keyEvents = [], now = new 
     mode: runPayload.mode,
     subOption: String(runPayload.subOption || ''),
     modeKey,
+    modifiers,
     wpm: Number(runPayload.wpm) || 0,
     rawWpm: Number(runPayload.rawWpm) || 0,
     accuracy: Number(runPayload.accuracy) || 0,
@@ -220,6 +245,7 @@ export function recordCompletedRun(state, runPayload, keyEvents = [], now = new 
   const nextHistory = [runRecord, ...(baseState.history || [])].slice(0, MAX_HISTORY_ITEMS);
   const nextStreak = updateStreak(baseState.streak, dateKey);
   const nextHeatmap = mergeKeyEvents(baseState.heatmap, keyEvents);
+  const nextBigrams = mergeBigramEvents(baseState.bigrams, keyEvents);
 
   return {
     state: {
@@ -229,6 +255,7 @@ export function recordCompletedRun(state, runPayload, keyEvents = [], now = new 
       history: nextHistory,
       streak: nextStreak,
       heatmap: nextHeatmap,
+      bigrams: nextBigrams,
     },
     isNewPersonalBest,
     previousBestWpm: prevBest ? prevBest.wpm : null,
@@ -261,6 +288,12 @@ export function validateAndNormalizeState(raw) {
     lastMode: VALID_MODES.has(s.lastMode) ? s.lastMode : defaults.settings.lastMode,
     lastSubOption: typeof s.lastSubOption === 'string' ? s.lastSubOption : defaults.settings.lastSubOption,
     customText: typeof s.customText === 'string' ? s.customText : '',
+    punctuation: typeof s.punctuation === 'boolean' ? s.punctuation : false,
+    numbers: typeof s.numbers === 'boolean' ? s.numbers : false,
+    paceMode: VALID_PACE_MODES.has(String(s.paceMode)) ? String(s.paceMode) : defaults.settings.paceMode,
+    caretStyle: VALID_CARET_STYLES.has(s.caretStyle) ? s.caretStyle : defaults.settings.caretStyle,
+    fontScale: VALID_FONT_SCALES.has(s.fontScale) ? s.fontScale : defaults.settings.fontScale,
+    showLiveWpm: typeof s.showLiveWpm === 'boolean' ? s.showLiveWpm : defaults.settings.showLiveWpm,
   };
 
   if (raw.personalBests !== undefined && (typeof raw.personalBests !== 'object' || Array.isArray(raw.personalBests) || raw.personalBests === null)) {
@@ -285,12 +318,17 @@ export function validateAndNormalizeState(raw) {
     if (!item || typeof item !== 'object') throw new Error(`Invalid history entry at index ${idx}.`);
     const mode = VALID_MODES.has(item.mode) ? item.mode : 'timed';
     const subOption = typeof item.subOption === 'string' ? item.subOption : '';
+    const modifiers = item.modifiers && typeof item.modifiers === 'object'
+      ? { punctuation: Boolean(item.modifiers.punctuation), numbers: Boolean(item.modifiers.numbers) }
+      : { punctuation: false, numbers: false };
+
     return {
       id: typeof item.id === 'string' && item.id ? item.id : `imported-${idx}-${Date.now()}`,
       timestamp: typeof item.timestamp === 'string' ? item.timestamp : new Date().toISOString(),
       mode,
       subOption,
-      modeKey: typeof item.modeKey === 'string' ? item.modeKey : getModeKey(mode, subOption),
+      modeKey: typeof item.modeKey === 'string' ? item.modeKey : getModeKey(mode, subOption, modifiers),
+      modifiers,
       wpm: assertFiniteNonNegative(item.wpm, `history[${idx}].wpm`),
       rawWpm: item.rawWpm !== undefined ? assertFiniteNonNegative(item.rawWpm, `history[${idx}].rawWpm`) : item.wpm,
       accuracy: assertFiniteNonNegative(item.accuracy, `history[${idx}].accuracy`),
@@ -328,6 +366,20 @@ export function validateAndNormalizeState(raw) {
     };
   }
 
+  if (raw.bigrams !== undefined && (typeof raw.bigrams !== 'object' || Array.isArray(raw.bigrams) || raw.bigrams === null)) {
+    throw new Error('Invalid bigrams section in backup.');
+  }
+  const bigrams = {};
+  for (const [pair, stat] of Object.entries(raw.bigrams || {})) {
+    if (!stat || typeof stat !== 'object') throw new Error(`Invalid bigram entry for ${pair}.`);
+    bigrams[pair] = {
+      hits: Math.floor(assertFiniteNonNegative(stat.hits ?? 0, `bigrams.${pair}.hits`)),
+      misses: Math.floor(assertFiniteNonNegative(stat.misses ?? 0, `bigrams.${pair}.misses`)),
+      totalLatencyMs: Math.round(assertFiniteNonNegative(stat.totalLatencyMs ?? 0, `bigrams.${pair}.totalLatencyMs`)),
+      latencySamples: Math.floor(assertFiniteNonNegative(stat.latencySamples ?? 0, `bigrams.${pair}.latencySamples`)),
+    };
+  }
+
   const rawStreak = raw.streak && typeof raw.streak === 'object' ? raw.streak : {};
   const activeDays = normalizeActiveDays(rawStreak.activeDays);
   const lastPracticeDate = parseDateKeyUtcMs(rawStreak.lastPracticeDate) !== null
@@ -348,6 +400,7 @@ export function validateAndNormalizeState(raw) {
       activeDays,
     },
     heatmap,
+    bigrams,
   };
 }
 
@@ -401,6 +454,19 @@ function mergeStates(existing, incoming) {
     };
   }
 
+  const bigrams = {};
+  const allPairs = new Set([...Object.keys(existing.bigrams || {}), ...Object.keys(incoming.bigrams || {})]);
+  for (const pair of allPairs) {
+    const a = existing.bigrams?.[pair];
+    const b = incoming.bigrams?.[pair];
+    bigrams[pair] = {
+      hits: (a?.hits || 0) + (b?.hits || 0),
+      misses: (a?.misses || 0) + (b?.misses || 0),
+      totalLatencyMs: (a?.totalLatencyMs || 0) + (b?.totalLatencyMs || 0),
+      latencySamples: (a?.latencySamples || 0) + (b?.latencySamples || 0),
+    };
+  }
+
   const mergedDays = normalizeActiveDays([
     ...(existing.streak?.activeDays || []),
     ...(incoming.streak?.activeDays || []),
@@ -422,6 +488,7 @@ function mergeStates(existing, incoming) {
       longest,
     },
     heatmap,
+    bigrams,
   };
 }
 

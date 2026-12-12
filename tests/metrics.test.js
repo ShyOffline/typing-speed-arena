@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   calculateAccuracy,
   calculateConsistency,
+  calculatePaceCharOffset,
   calculateRawWpm,
   calculateWpm,
   clamp,
+  computeMovingAverage,
   computeRunSummary,
 } from '../src/engine/metrics.js';
 
@@ -65,5 +67,16 @@ describe('metrics calculations', () => {
     assert.equal(summary.consistency, 100);
     assert.deepEqual(summary.chars, { correct: 245, incorrect: 5, extra: 2, missed: 1 });
     assert.deepEqual(summary.keystrokes, { correct: 245, incorrect: 10, total: 255 });
+  });
+
+  it('calculates ghost pace character offsets and trailing moving averages', () => {
+    // 60 WPM = 300 chars/min = 5 chars/sec
+    assert.equal(calculatePaceCharOffset(1000, 60), 5);
+    assert.equal(calculatePaceCharOffset(6000, 100), 50);
+    assert.equal(calculatePaceCharOffset(0, 80), 0);
+    assert.equal(calculatePaceCharOffset(5000, 0), 0);
+
+    assert.deepEqual(computeMovingAverage([60, 70, 80, 90, 100, 110], 3), [60, 65, 70, 80, 90, 100]);
+    assert.deepEqual(computeMovingAverage([], 5), []);
   });
 });

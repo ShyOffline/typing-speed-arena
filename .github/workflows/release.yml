@@ -41,10 +41,10 @@ jobs:
           cat <<EOF > /tmp/release-notes.md
           ## Features
 
-          - **5 Practice Modes** — Timed (\`15s\`–\`120s\`), Word Count (\`25\`–\`100\`), Real Code Snippets (\`JavaScript\`, \`Python\`, \`TypeScript\`, \`Rust\`, \`Bash\` with toggleable auto-indent), Curated Quotes + Custom Text, and targeted **Weak Keys** drills
-          - **Zero-Lag Typing Engine** — Character-by-character live highlighting, smooth GPU-composited caret, instant \`Tab + Enter\` / \`Esc\` restart, and toggleable Web Audio API keystroke sounds
-          - **Post-Run Analytics & Interactive Heatmap** — WPM, Raw WPM, Accuracy, Consistency, character breakdown, interactive WPM-over-time SVG graph, and a full ANSI keyboard heatmap tracking error rates, latency, and substitutions
-          - **100% Offline & Local Persistence** — Personal bests, run history, daily streaks, and theme saved in \`localStorage\` with JSON export/import backup
+          - **5 Practice Modes + Modifiers** — Timed (\`15s\`–\`120s\`) and Word Count (\`25\`–\`100\`) with toggleable **Punctuation** & **Numbers** modifiers, **Real Code Snippets** (\`JavaScript\`, \`Python\`, \`TypeScript\`, \`Rust\`, \`Bash\` with syntax highlighting & toggleable auto-indent), Curated Quotes + Custom Text, and **Weak Keys** drills
+          - **Zero-Lag Typing Experience** — Exact 3-line smooth-scrolling viewport, configurable caret styles (\`Line\`, \`Block\`, \`Underline\`), **Ghost Pace Caret** (\`PB\` or \`60\`–\`120\` WPM), Caps Lock warning, instant \`Tab + Enter\` / \`Esc\` restart, and 4 Web Audio API sound profiles (\`Off\`, \`Subtle\`, \`Tactile\`, \`Typewriter\`)
+          - **Deep Analytics & Interactive Heatmap** — Post-run WPM graph + PB delta + one-click summary copy, full ANSI keyboard heatmap, **Finger & Hand Balance**, **Slowest Key Transitions (Bigrams)**, and **Session Speed Trend** chart
+          - **100% Offline & Local Persistence** — Personal bests, run history, daily streaks, preferences, and stats saved in \`localStorage\` with JSON export/import backup
 
           ## Quick Start (Zero Build, 100% Offline)
 

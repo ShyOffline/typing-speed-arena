@@ -6,6 +6,7 @@ import {
   exportStateToJson,
   formatLocalDateKey,
   getDisplayStreak,
+  getModeKey,
   importStateFromJson,
   recordCompletedRun,
   updateStreak,
@@ -99,7 +100,10 @@ describe('state, personal bests, streaks, and JSON backup', () => {
     stateA = recordCompletedRun(
       stateA,
       { id: 'run-a', mode: 'timed', subOption: '15', wpm: 82, rawWpm: 86, accuracy: 97, consistency: 89, elapsedMs: 15000 },
-      [{ expected: 'k', typed: 'k', latencyMs: 150 }],
+      [
+        { expected: 't', typed: 't', latencyMs: null },
+        { expected: 'k', typed: 'k', latencyMs: 150 },
+      ],
       new Date(2026, 11, 10, 12, 0)
     ).state;
 
@@ -107,7 +111,10 @@ describe('state, personal bests, streaks, and JSON backup', () => {
     stateB = recordCompletedRun(
       stateB,
       { id: 'run-b', mode: 'timed', subOption: '15', wpm: 75, rawWpm: 80, accuracy: 94, consistency: 84, elapsedMs: 15000 },
-      [{ expected: 'k', typed: 'l', latencyMs: 200 }],
+      [
+        { expected: 't', typed: 't', latencyMs: null },
+        { expected: 'k', typed: 'l', latencyMs: 200 },
+      ],
       new Date(2026, 11, 11, 12, 0)
     ).state;
 
@@ -122,11 +129,38 @@ describe('state, personal bests, streaks, and JSON backup', () => {
     assert.equal(merged.history.length, 2);
     assert.equal(merged.heatmap.k.hits, 1);
     assert.equal(merged.heatmap.k.misses, 1);
+    assert.equal(merged.bigrams['t>k'].hits, 1);
+    assert.equal(merged.bigrams['t>k'].misses, 1);
     assert.equal(merged.streak.current, 2);
 
     assert.throws(() => importStateFromJson('{not json', stateA), /Invalid JSON/);
     assert.throws(() => importStateFromJson('{"version": 99}', stateA), /Unsupported backup schema version/);
     assert.throws(() => importStateFromJson('{"history": "bad"}', stateA), /Invalid history/);
     assert.match(formatLocalDateKey(new Date(2026, 0, 5)), /^2026-01-05$/);
+  });
+
+  it('maintains v1.0.x backwards compatibility and partitions modifier personal best keys', () => {
+    assert.equal(getModeKey('timed', '30'), 'timed:30');
+    assert.equal(getModeKey('timed', '30', { punctuation: false, numbers: false }), 'timed:30');
+    assert.equal(getModeKey('timed', '30', { punctuation: true, numbers: false }), 'timed:30:p');
+    assert.equal(getModeKey('words', '50', { punctuation: true, numbers: true }), 'words:50:pn');
+
+    // Minimal v1.0.x JSON missing v1.1 settings and bigrams
+    const legacyJson = JSON.stringify({
+      version: 1,
+      settings: { theme: 'light', sound: 'subtle', autoIndentCode: true, lastMode: 'timed', lastSubOption: '30', customText: '' },
+      personalBests: { 'timed:30': { wpm: 90, accuracy: 98, date: '2026-12-01T00:00:00.000Z' } },
+      history: [{ id: 'old-1', timestamp: '2026-12-01T00:00:00.000Z', mode: 'timed', subOption: '30', wpm: 90, accuracy: 98 }],
+      streak: { current: 1, longest: 1, lastPracticeDate: '2026-12-01', activeDays: ['2026-12-01'] },
+      heatmap: {},
+    });
+
+    const normalized = importStateFromJson(legacyJson);
+    assert.equal(normalized.settings.paceMode, 'off');
+    assert.equal(normalized.settings.caretStyle, 'line');
+    assert.equal(normalized.settings.fontScale, 'md');
+    assert.equal(normalized.settings.showLiveWpm, true);
+    assert.deepEqual(normalized.bigrams, {});
+    assert.equal(normalized.personalBests['timed:30'].wpm, 90);
   });
 });
