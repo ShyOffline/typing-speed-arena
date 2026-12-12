@@ -31,9 +31,17 @@ export function renderWpmChart(container, timeline = []) {
   if (!container) return;
   container.innerHTML = '';
 
-  const pointsData = Array.isArray(timeline) && timeline.length > 0
-    ? timeline
+  let pointsData = Array.isArray(timeline) && timeline.length > 0
+    ? timeline.map((pt) => ({ ...pt }))
     : [{ second: 1, wpm: 0, rawWpm: 0, errors: 0 }];
+
+  if (pointsData.length === 1) {
+    const only = pointsData[0];
+    pointsData = [
+      { second: 0, wpm: only.wpm, rawWpm: only.rawWpm, errors: 0 },
+      only,
+    ];
+  }
 
   const width = 720;
   const height = 220;
@@ -53,10 +61,7 @@ export function renderWpmChart(container, timeline = []) {
   const maxSec = pointsData[pointsData.length - 1].second;
   const secSpan = Math.max(0.5, maxSec - minSec);
 
-  const mapX = (sec) => {
-    if (pointsData.length === 1) return pad.left + plotW / 2;
-    return pad.left + ((sec - minSec) / secSpan) * plotW;
-  };
+  const mapX = (sec) => pad.left + ((sec - minSec) / secSpan) * plotW;
   const mapY = (val) => {
     const clamped = Math.max(0, Math.min(yMax, val));
     return pad.top + plotH - (clamped / yMax) * plotH;
@@ -92,7 +97,7 @@ export function renderWpmChart(container, timeline = []) {
       y1: y.toFixed(1),
       x2: width - pad.right,
       y2: y.toFixed(1),
-      class: 'chart-grid-line',
+      class: i === 0 ? 'chart-baseline' : 'chart-grid-line',
     }));
     const label = createSvgEl('text', {
       x: pad.left - 10,

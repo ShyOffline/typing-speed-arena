@@ -50,13 +50,17 @@
 
       <div class="header-controls">
         <div class="streak-pill" id="header-streak" title="Daily practice streak">
-          <span class="streak-dot" aria-hidden="true"></span>
+          <svg class="streak-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8.8 1.5 3.6 8.8h4l-.8 5.7 5.6-7.4h-4l.4-5.6Z" />
+          </svg>
           <span id="header-streak-text">0d streak</span>
         </div>
         <button type="button" class="icon-btn" id="btn-sound" title="Cycle keystroke sound profile" aria-label="Toggle keystroke sound">
+          <span class="btn-icon" id="btn-sound-icon" aria-hidden="true"></span>
           <span id="btn-sound-label">Sound: Off</span>
         </button>
         <button type="button" class="icon-btn" id="btn-theme" title="Switch dark or light theme" aria-label="Switch theme">
+          <span class="btn-icon" id="btn-theme-icon" aria-hidden="true"></span>
           <span id="btn-theme-label">Light</span>
         </button>
       </div>
@@ -91,7 +95,7 @@
         <div class="custom-panel hidden" id="custom-panel">
           <div class="custom-panel-head">
             <label for="custom-textarea" class="custom-label">Custom Practice Text</label>
-            <span class="custom-word-count" id="custom-word-count">0 words</span>
+            <span class="custom-word-count" id="custom-word-count">0 words &middot; 0 chars</span>
           </div>
           <textarea
             id="custom-textarea"
@@ -101,7 +105,9 @@
           ></textarea>
           <div class="custom-panel-actions">
             <button type="button" class="btn-primary" id="btn-custom-start">Start Practice</button>
+            <button type="button" class="btn-ghost" id="btn-custom-clear">Clear</button>
             <button type="button" class="btn-ghost" id="btn-custom-cancel">Cancel</button>
+            <span class="shortcut-hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to start</span>
           </div>
         </div>
 
@@ -121,6 +127,10 @@
               <div class="hud-stat">
                 <span class="hud-val" id="hud-acc">100%</span>
                 <span class="hud-key">ACC</span>
+              </div>
+              <div class="hud-stat hud-pb hidden" id="hud-pb-wrap" title="Personal best for the active mode">
+                <span class="hud-val" id="hud-pb">--</span>
+                <span class="hud-key">PB</span>
               </div>
             </div>
           </div>
@@ -142,8 +152,10 @@
             ></textarea>
 
             <div class="typing-surface" id="typing-surface">
-              <div class="typing-caret is-idle" id="typing-caret" aria-hidden="true"></div>
-              <div class="typing-words" id="typing-words"></div>
+              <div class="typing-track" id="typing-track">
+                <div class="typing-caret is-idle" id="typing-caret" aria-hidden="true"></div>
+                <div class="typing-words" id="typing-words"></div>
+              </div>
             </div>
 
             <div class="focus-overlay hidden" id="focus-overlay">
@@ -152,10 +164,16 @@
           </div>
 
           <div class="arena-actions" id="arena-actions">
-            <button type="button" class="btn-ghost" id="btn-restart" title="Restart test (Tab + Enter or Esc)">
-              Restart
-            </button>
-            <span class="tab-armed-pill hidden" id="tab-armed-pill">Press Enter to restart</span>
+            <div class="arena-actions-left">
+              <button type="button" class="btn-ghost" id="btn-restart" title="Restart test (Tab + Enter or Esc)">
+                <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6" />
+                  <path d="M13.5 2.5v3.2h-3.2" />
+                </svg>
+                <span>Restart</span>
+              </button>
+              <span class="tab-armed-pill hidden" id="tab-armed-pill">Press Enter to restart</span>
+            </div>
             <span class="shortcut-hint">
               <kbd>Tab</kbd> + <kbd>Enter</kbd> or <kbd>Esc</kbd> to restart &middot; <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> delete word
             </span>
@@ -174,7 +192,12 @@
                 <span class="hero-label">Accuracy</span>
                 <span class="hero-value" id="res-acc">100%</span>
               </div>
-              <span class="pb-badge hidden" id="res-pb-badge">New Personal Best</span>
+              <span class="pb-badge hidden" id="res-pb-badge">
+                <svg class="btn-icon-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 1.8 9.8 5.5l4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6L8 1.8Z" />
+                </svg>
+                <span>New Personal Best</span>
+              </span>
             </div>
 
             <div class="results-subgrid">
@@ -221,7 +244,14 @@
             <div class="res-action-buttons">
               <button type="button" class="btn-primary" id="btn-next-test">Next Test</button>
               <button type="button" class="btn-ghost" id="btn-repeat-test">Repeat Same</button>
-              <button type="button" class="btn-ghost" id="btn-drill-weak">Drill Weak Keys</button>
+              <button type="button" class="btn-ghost" id="btn-drill-weak">
+                <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5.5" />
+                  <circle cx="8" cy="8" r="2" />
+                  <path d="M8 1v2M8 13v2M1 8h2M13 8h2" />
+                </svg>
+                <span>Drill Weak Keys</span>
+              </button>
             </div>
           </div>
         </div>
@@ -240,7 +270,13 @@
               <button type="button" class="seg-btn" id="hm-metric-error" data-metric="error">Error Rate</button>
               <button type="button" class="seg-btn" id="hm-metric-latency" data-metric="latency">Latency</button>
             </div>
-            <button type="button" class="btn-primary" id="btn-heatmap-drill">Practice Weak Keys</button>
+            <button type="button" class="btn-primary" id="btn-heatmap-drill">
+              <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" />
+                <circle cx="8" cy="8" r="2" />
+              </svg>
+              <span>Practice Weak Keys</span>
+            </button>
           </div>
         </div>
 
@@ -303,8 +339,18 @@
               <option value="merge">Import: Merge</option>
               <option value="replace">Import: Replace</option>
             </select>
-            <button type="button" class="btn-ghost" id="btn-export-json">Export JSON</button>
-            <button type="button" class="btn-primary" id="btn-import-json">Import JSON</button>
+            <button type="button" class="btn-ghost" id="btn-export-json">
+              <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2.5v8M5 7.5l3 3 3-3M2.5 12.5h11" />
+              </svg>
+              <span>Export JSON</span>
+            </button>
+            <button type="button" class="btn-primary" id="btn-import-json">
+              <svg class="btn-icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 10.5v-8M5 5.5l3-3 3 3M2.5 12.5h11" />
+              </svg>
+              <span>Import JSON</span>
+            </button>
             <input type="file" id="import-file-input" class="hidden" accept=".json,application/json" />
           </div>
         </div>

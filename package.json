@@ -1,6 +1,6 @@
 {
   "name": "typing-speed-arena",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Offline-first typing speed trainer with timed, word-count, code snippet, quote, custom text, and weak-key drill modes, live analytics, and an interactive per-key heatmap.",

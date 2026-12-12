@@ -76,4 +76,22 @@ describe('heatmap scoring and weak-key drills', () => {
     assert.equal(fallbackDrill.words.length, 20);
     assert.ok(fallbackDrill.targetKeys.length > 0);
   });
+
+  it('normalizes shifted code punctuation consistently for run-level weak-key inspection', () => {
+    const runMap = mergeKeyEvents({}, [
+      { expected: '{', typed: '[', latencyMs: 210 },
+      { expected: '{', typed: '{', latencyMs: 180 },
+      { expected: ':', typed: ';', latencyMs: 240 },
+      { expected: ':', typed: ':', latencyMs: 190 },
+      { expected: '"', typed: '\'', latencyMs: 260 },
+      { expected: '"', typed: '"', latencyMs: 200 },
+    ]);
+
+    assert.equal(runMap['['].hits, 1);
+    assert.equal(runMap['['].misses, 1);
+    assert.equal(runMap[';'].hits, 1);
+    assert.equal(runMap[';'].misses, 1);
+    assert.equal(runMap['\''].hits, 1);
+    assert.equal(runMap['\''].misses, 1);
+  });
 });

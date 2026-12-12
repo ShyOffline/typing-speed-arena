@@ -1,7 +1,7 @@
 import { generateWordList, generateWeakKeyDrill } from './content/words.js';
 import { CODE_LANGUAGES, getNextSnippet } from './content/snippets.js';
 import { getQuote, normalizeCustomText } from './content/quotes.js';
-import { computeMedianLatency, getWeakestKeys, scoreKey, summarizeHeatmap } from './engine/heatmap.js';
+import { getWeakestKeys, mergeKeyEvents, scoreKey, summarizeHeatmap } from './engine/heatmap.js';
 import {
   exportStateToJson,
   formatLocalDateKey,
@@ -43,13 +43,17 @@ const MODE_SUBOPTIONS = {
   ],
 };
 
-const MODE_LABELS = {
-  timed: 'Timed',
-  words: 'Words',
-  code: 'Code',
-  quotes: 'Quotes',
-  custom: 'Custom',
-  'weak-keys': 'Weak Keys',
+const THEME_ICONS = {
+  // Shown on button while in dark mode -> switches to Light (sun)
+  dark: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
+  // Shown on button while in light mode -> switches to Dark (moon)
+  light: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z"/></svg>',
+};
+
+const SOUND_ICONS = {
+  off: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2H5.5L9 3.3v9.4L5.5 9.8H3V6.2Z"/><path d="M11.5 6l3 4M14.5 6l-3 4"/></svg>',
+  subtle: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.2H5.5L9 3.3v9.4L5.5 9.8H3V6.2Z"/><path d="M11.5 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>',
+  tactile: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2H5L8.5 3.3v9.4L5 9.8H2.5V6.2Z"/><path d="M11 5.6a3.4 3.4 0 0 1 0 4.8M13 3.8a6 6 0 0 1 0 8.4"/></svg>',
 };
 
 const DEFAULT_CUSTOM_TEXT =
@@ -117,6 +121,7 @@ export function initApp() {
   const el = {
     body: document.body,
     html: document.documentElement,
+    brandLink: document.getElementById('brand-link'),
     navTabs: document.querySelectorAll('.nav-tab'),
     views: {
       arena: document.getElementById('view-arena'),
@@ -126,8 +131,10 @@ export function initApp() {
     headerStreak: document.getElementById('header-streak'),
     headerStreakText: document.getElementById('header-streak-text'),
     btnSound: document.getElementById('btn-sound'),
+    btnSoundIcon: document.getElementById('btn-sound-icon'),
     btnSoundLabel: document.getElementById('btn-sound-label'),
     btnTheme: document.getElementById('btn-theme'),
+    btnThemeIcon: document.getElementById('btn-theme-icon'),
     btnThemeLabel: document.getElementById('btn-theme-label'),
 
     modeButtons: document.querySelectorAll('#mode-bar .seg-btn'),
@@ -141,6 +148,7 @@ export function initApp() {
     customTextarea: document.getElementById('custom-textarea'),
     customWordCount: document.getElementById('custom-word-count'),
     btnCustomStart: document.getElementById('btn-custom-start'),
+    btnCustomClear: document.getElementById('btn-custom-clear'),
     btnCustomCancel: document.getElementById('btn-custom-cancel'),
 
     arenaStage: document.getElementById('arena-stage'),
@@ -148,10 +156,13 @@ export function initApp() {
     hudWpm: document.getElementById('hud-wpm'),
     hudRaw: document.getElementById('hud-raw'),
     hudAcc: document.getElementById('hud-acc'),
+    hudPbWrap: document.getElementById('hud-pb-wrap'),
+    hudPb: document.getElementById('hud-pb'),
     progressFill: document.getElementById('progress-fill'),
     typingStage: document.getElementById('typing-stage'),
     typingInput: document.getElementById('typing-input'),
     typingSurface: document.getElementById('typing-surface'),
+    typingTrack: document.getElementById('typing-track'),
     typingCaret: document.getElementById('typing-caret'),
     typingWords: document.getElementById('typing-words'),
     focusOverlay: document.getElementById('focus-overlay'),
@@ -205,8 +216,9 @@ export function initApp() {
     toast.textContent = message;
     el.toastRegion.appendChild(toast);
     setTimeout(() => {
-      toast.remove();
-    }, 3200);
+      toast.classList.add('is-leaving');
+      setTimeout(() => toast.remove(), 220);
+    }, 2900);
   }
 
   function persistState() {
@@ -217,6 +229,9 @@ export function initApp() {
     const safeTheme = theme === 'light' ? 'light' : 'dark';
     el.html.setAttribute('data-theme', safeTheme);
     el.btnThemeLabel.textContent = safeTheme === 'dark' ? 'Light' : 'Dark';
+    if (el.btnThemeIcon) {
+      el.btnThemeIcon.innerHTML = THEME_ICONS[safeTheme];
+    }
     appState.settings.theme = safeTheme;
   }
 
@@ -224,12 +239,28 @@ export function initApp() {
     const p = sound.getProfile();
     const label = p === 'off' ? 'Off' : p === 'subtle' ? 'Subtle' : 'Tactile';
     el.btnSoundLabel.textContent = `Sound: ${label}`;
+    if (el.btnSoundIcon) {
+      el.btnSoundIcon.innerHTML = SOUND_ICONS[p] || SOUND_ICONS.off;
+    }
   }
 
   function updateHeaderStreak() {
     const info = getDisplayStreak(appState.streak, formatLocalDateKey(new Date()));
     el.headerStreakText.textContent = `${info.current}d streak`;
     el.headerStreak.classList.toggle('is-active', info.current > 0);
+  }
+
+  function updateHudPb() {
+    const storedMode = activeMode === 'quotes' && activeSubOption === 'custom' ? 'custom' : activeMode;
+    const storedSub = storedMode === 'custom' ? 'custom' : activeSubOption;
+    const modeKey = getModeKey(storedMode, storedSub);
+    const pb = appState.personalBests?.[modeKey];
+    if (pb && Number.isFinite(pb.wpm)) {
+      el.hudPb.textContent = String(Math.round(pb.wpm));
+      el.hudPbWrap.classList.remove('hidden');
+    } else {
+      el.hudPbWrap.classList.add('hidden');
+    }
   }
 
   function setFocusDimming(active) {
@@ -348,6 +379,9 @@ export function initApp() {
         appState.settings.lastSubOption = activeSubOption;
         persistState();
         startNewSession();
+        if (activeMode === 'quotes' && activeSubOption === 'custom' && !normalizeCustomText(appState.settings.customText)) {
+          openCustomComposer();
+        }
       });
       el.subBar.appendChild(btn);
     }
@@ -447,19 +481,33 @@ export function initApp() {
 
   function updateCustomWordCount() {
     const normalized = normalizeCustomText(el.customTextarea.value);
-    const count = normalized ? normalized.split(/\s+/).filter(Boolean).length : 0;
-    el.customWordCount.textContent = `${count} word${count === 1 ? '' : 's'}`;
+    const wordsCount = normalized ? normalized.split(/\s+/).filter(Boolean).length : 0;
+    const charsCount = normalized.length;
+    el.customWordCount.textContent = `${wordsCount} word${wordsCount === 1 ? '' : 's'} · ${charsCount} char${charsCount === 1 ? '' : 's'}`;
+  }
+
+  function startCustomPractice() {
+    const normalized = normalizeCustomText(el.customTextarea.value);
+    if (!normalized) {
+      showToast('Please paste or type some practice text first.', true);
+      return;
+    }
+    appState.settings.customText = normalized;
+    persistState();
+    startNewSession();
   }
 
   // DOM word/code rendering & fast updates
   let wordNodes = [];
   let codeCharNodes = [];
+  let codeLineNodes = [];
 
   function renderTypingPrompt() {
     el.typingWords.innerHTML = '';
     el.typingSurface.scrollTop = 0;
     wordNodes = [];
     codeCharNodes = [];
+    codeLineNodes = [];
 
     if (engine.isCodeMode) {
       el.typingSurface.classList.add('is-code-surface');
@@ -475,6 +523,7 @@ export function initApp() {
           span.textContent = '\u21B5';
           lineEl.appendChild(span);
           el.typingWords.appendChild(lineEl);
+          codeLineNodes.push(lineEl);
           lineEl = document.createElement('div');
           lineEl.className = 'code-line';
         } else {
@@ -485,13 +534,14 @@ export function initApp() {
       }
       if (lineEl.childNodes.length > 0 || engine.codeChars.length === 0) {
         el.typingWords.appendChild(lineEl);
+        codeLineNodes.push(lineEl);
       }
     } else {
       el.typingSurface.classList.remove('is-code-surface');
       appendWordElements(0);
     }
 
-    syncTypingVisuals();
+    syncTypingVisuals({ instant: true });
   }
 
   function appendWordElements(fromIndex) {
@@ -514,17 +564,25 @@ export function initApp() {
     el.typingWords.appendChild(frag);
   }
 
-  function syncTypingVisuals() {
+  function syncTypingVisuals({ instant = false } = {}) {
     if (!engine) return;
 
     if (engine.isCodeMode) {
+      let activeLineIdx = 0;
+      const limit = Math.min(engine.codeCursor, engine.codeChars.length);
       for (let i = 0; i < engine.codeChars.length; i++) {
+        if (i < limit && engine.codeChars[i].expected === '\n') {
+          activeLineIdx += 1;
+        }
         const st = engine.codeChars[i].status;
         const node = codeCharNodes[i];
         if (!node) continue;
         node.classList.toggle('is-correct', st === 'correct');
         node.classList.toggle('is-incorrect', st === 'incorrect');
         node.classList.toggle('is-auto', st === 'auto');
+      }
+      for (let l = 0; l < codeLineNodes.length; l++) {
+        codeLineNodes[l].classList.toggle('is-active-line', l === activeLineIdx);
       }
     } else {
       if (wordNodes.length < engine.words.length) {
@@ -534,6 +592,7 @@ export function initApp() {
         const w = engine.words[i];
         const wn = wordNodes[i];
         if (!wn) continue;
+        wn.wordEl.classList.toggle('is-active', i === engine.wordIndex);
         let hasError = w.extras.length > 0;
         for (let c = 0; c < w.chars.length; c++) {
           const st = w.chars[c].status;
@@ -545,7 +604,6 @@ export function initApp() {
         }
         wn.wordEl.classList.toggle('has-error', w.completed && hasError);
 
-        // Sync extra chars cleanly
         while (wn.extraEls.length > w.extras.length) {
           const rem = wn.extraEls.pop();
           rem.remove();
@@ -562,30 +620,32 @@ export function initApp() {
       }
     }
 
-    positionCaret();
+    positionCaret({ instant });
   }
 
-  function positionCaret() {
+  function positionCaret({ instant = false } = {}) {
     if (!engine || activeView !== 'arena' || el.arenaStage.classList.contains('hidden')) return;
+
+    if (instant) {
+      el.typingCaret.classList.add('no-transition');
+      el.typingTrack.classList.add('no-transition');
+    }
 
     let x = 0;
     let y = 0;
     let height = 0;
-    const wordsRect = el.typingWords.getBoundingClientRect();
+    const trackRect = el.typingTrack.getBoundingClientRect();
 
     if (engine.isCodeMode) {
       const idx = Math.min(engine.codeCursor, Math.max(0, codeCharNodes.length - 1));
       const target = codeCharNodes[idx];
       if (target) {
         const rect = target.getBoundingClientRect();
-        if (engine.codeCursor >= codeCharNodes.length) {
-          x = rect.right - wordsRect.left;
-        } else {
-          x = rect.left - wordsRect.left;
-        }
-        y = rect.top - wordsRect.top;
+        x = (engine.codeCursor >= codeCharNodes.length ? rect.right : rect.left) - trackRect.left;
+        y = rect.top - trackRect.top;
         height = rect.height;
       }
+      el.typingTrack.style.transform = 'translate3d(0, 0, 0)';
     } else {
       const wn = wordNodes[engine.wordIndex];
       if (wn) {
@@ -602,8 +662,8 @@ export function initApp() {
         }
         if (targetEl) {
           const rect = targetEl.getBoundingClientRect();
-          x = (atRightEdge ? rect.right : rect.left) - wordsRect.left;
-          y = rect.top - wordsRect.top;
+          x = (atRightEdge ? rect.right : rect.left) - trackRect.left;
+          y = rect.top - trackRect.top;
           height = rect.height;
         }
       }
@@ -614,15 +674,27 @@ export function initApp() {
       const yCentered = y + Math.round(height * 0.06);
       el.typingCaret.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(yCentered)}px, 0)`;
 
-      // Keep active line comfortably in view inside scroll container
-      const surfaceH = el.typingSurface.clientHeight;
-      const scrollTop = el.typingSurface.scrollTop;
-      const relY = y - scrollTop;
-      if (relY > surfaceH * 0.56) {
-        el.typingSurface.scrollTop = Math.max(0, y - surfaceH * 0.32);
-      } else if (relY < 8 && scrollTop > 0) {
-        el.typingSurface.scrollTop = Math.max(0, y - surfaceH * 0.25);
+      if (engine.isCodeMode) {
+        const surfaceH = el.typingSurface.clientHeight;
+        const scrollTop = el.typingSurface.scrollTop;
+        const relY = y - scrollTop;
+        if (relY > surfaceH * 0.62) {
+          el.typingSurface.scrollTop = Math.max(0, y - surfaceH * 0.35);
+        } else if (relY < 8 && scrollTop > 0) {
+          el.typingSurface.scrollTop = Math.max(0, y - surfaceH * 0.25);
+        }
+      } else {
+        const lineStep = wordNodes[0]?.wordEl.getBoundingClientRect().height || Math.max(height, 40);
+        const activeRow = Math.max(0, Math.round(y / lineStep));
+        const scrollRow = Math.max(0, activeRow - 1);
+        el.typingTrack.style.transform = `translate3d(0, ${-Math.round(scrollRow * lineStep)}px, 0)`;
       }
+    }
+
+    if (instant) {
+      void el.typingTrack.offsetHeight;
+      el.typingCaret.classList.remove('no-transition');
+      el.typingTrack.classList.remove('no-transition');
     }
 
     el.typingCaret.classList.toggle('is-idle', engine.status === 'idle');
@@ -640,8 +712,9 @@ export function initApp() {
       el.hudPrimary.textContent = `${stats.wordsTyped} / ${stats.totalWords}`;
     }
 
-    el.hudWpm.textContent = String(Math.round(stats.wpm));
-    el.hudRaw.textContent = String(Math.round(stats.rawWpm));
+    const showWpm = engine.status === 'finished' || stats.elapsedMs >= 400 || stats.wordsTyped >= 1;
+    el.hudWpm.textContent = showWpm ? String(Math.round(stats.wpm)) : '0';
+    el.hudRaw.textContent = showWpm ? String(Math.round(stats.rawWpm)) : '0';
     el.hudAcc.textContent = `${stats.accuracy.toFixed(stats.accuracy === 100 ? 0 : 1)}%`;
     el.progressFill.style.width = `${(stats.progressRatio * 100).toFixed(1)}%`;
   }
@@ -694,6 +767,7 @@ export function initApp() {
     appState = nextState;
     persistState();
     updateHeaderStreak();
+    updateHudPb();
 
     renderResults(summary, isNewPersonalBest, storedMode, storedSub);
   }
@@ -715,19 +789,7 @@ export function initApp() {
 
     renderWpmChart(el.resultsChart, summary.timeline);
 
-    // Show top weak keys from this run (fallback to global heatmap if clean run)
-    const runHeatmap = {};
-    for (const ev of engine.keyEvents) {
-      if (!ev || !ev.expected) continue;
-      const k = ev.expected === ' ' ? 'space' : ev.expected === '\n' ? 'enter' : ev.expected.toLowerCase();
-      if (!runHeatmap[k]) runHeatmap[k] = { hits: 0, misses: 0, totalLatencyMs: 0, latencySamples: 0, confusedWith: {} };
-      if (ev.typed === ev.expected) runHeatmap[k].hits += 1;
-      else runHeatmap[k].misses += 1;
-      if (typeof ev.latencyMs === 'number' && ev.latencyMs > 0 && ev.latencyMs <= 2000) {
-        runHeatmap[k].totalLatencyMs += ev.latencyMs;
-        runHeatmap[k].latencySamples += 1;
-      }
-    }
+    const runHeatmap = mergeKeyEvents({}, engine.keyEvents);
     const runWeak = getWeakestKeys(runHeatmap, { limit: 5, minAttempts: 2 })
       .filter((k) => k.misses > 0 || k.weaknessScore >= 20);
     const displayWeak = runWeak.length > 0
@@ -742,9 +804,15 @@ export function initApp() {
       el.resWeakKeys.appendChild(cleanTag);
     } else {
       for (const item of displayWeak) {
-        const chip = document.createElement('span');
-        chip.className = 'key-chip';
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'key-chip is-clickable';
+        chip.title = `Inspect ${formatKeyDisplay(item.key)} in Heatmap`;
         chip.textContent = `${formatKeyDisplay(item.key)} ${item.accuracy}%`;
+        chip.addEventListener('click', () => {
+          selectedHeatmapKey = item.key;
+          switchView('heatmap');
+        });
         el.resWeakKeys.appendChild(chip);
       }
     }
@@ -771,6 +839,7 @@ export function initApp() {
 
     renderToolbar();
     renderContextStrip();
+    updateHudPb();
     renderTypingPrompt();
     updateLiveHud(performance.now());
     focusTypingInput();
@@ -927,8 +996,10 @@ export function initApp() {
     }
 
     for (const item of weakest) {
-      const row = document.createElement('div');
-      row.className = 'weak-row';
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = item.key === selectedHeatmapKey ? 'weak-row is-selected' : 'weak-row';
+      row.setAttribute('aria-label', `Inspect key ${formatKeyDisplay(item.key)}`);
 
       const chip = document.createElement('span');
       chip.className = 'key-chip';
@@ -947,6 +1018,10 @@ export function initApp() {
       meta.textContent = `${item.accuracy}% acc${latPart}`;
 
       row.append(chip, track, meta);
+      row.addEventListener('click', () => {
+        selectedHeatmapKey = item.key;
+        renderHeatmapView();
+      });
       el.weakKeysList.appendChild(row);
     }
   }
@@ -1062,7 +1137,7 @@ export function initApp() {
 
     if (nextView === 'arena') {
       requestAnimationFrame(() => {
-        positionCaret();
+        positionCaret({ instant: true });
         focusTypingInput();
       });
     } else if (nextView === 'heatmap') {
@@ -1122,15 +1197,17 @@ export function initApp() {
   });
 
   el.customTextarea.addEventListener('input', updateCustomWordCount);
-  el.btnCustomStart.addEventListener('click', () => {
-    const normalized = normalizeCustomText(el.customTextarea.value);
-    if (!normalized) {
-      showToast('Please paste or type some practice text first.', true);
-      return;
+  el.customTextarea.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      startCustomPractice();
     }
-    appState.settings.customText = normalized;
-    persistState();
-    startNewSession();
+  });
+  el.btnCustomStart.addEventListener('click', startCustomPractice);
+  el.btnCustomClear.addEventListener('click', () => {
+    el.customTextarea.value = '';
+    updateCustomWordCount();
+    el.customTextarea.focus();
   });
   el.btnCustomCancel.addEventListener('click', closeCustomComposer);
 
@@ -1295,7 +1372,7 @@ export function initApp() {
   }, { passive: true });
 
   window.addEventListener('resize', () => {
-    requestAnimationFrame(positionCaret);
+    requestAnimationFrame(() => positionCaret({ instant: true }));
   });
 
   el.btnRestart.addEventListener('click', () => startNewSession());
@@ -1367,6 +1444,7 @@ export function initApp() {
       sound.setProfile(appState.settings.sound);
       applySoundLabel();
       updateHeaderStreak();
+      updateHudPb();
       renderHistoryView();
       showToast(`Stats imported (${strategy}).`);
     } catch (err) {
@@ -1411,6 +1489,7 @@ export function initApp() {
     selectedHeatmapKey = null;
     persistState();
     updateHeaderStreak();
+    updateHudPb();
     renderHistoryView();
     showToast('All local stats cleared.');
   });
